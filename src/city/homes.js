@@ -5,12 +5,14 @@
 // between pale balconies, 3 balconies on two sides and bare ends. Known for some (cities/<city>/fronts.json), else a guess.
 // Brick has an age too: 1 warehouses, some with a steel canopy over the loading dock on the street side, 2 apartment blocks until 1930.
 // Walk-ups are stucco with an age: 1 from 1931 to 1959, 2 until 1979 with solid balconies, 3 after that with white ones.
-import { EXT, load } from './format.js';
+import { EXT, load, news } from './format.js';
 import { BAY, STYLE, TRIM } from './styles.js';
 
 let homes = null;
-// the records for the city that a tile belongs to, or null where a city has none
-export function homesOf(url) { return homes ||= load(url.replace(/tiles\/[^/]+$/, `homes.${EXT}`)).then((d) => new Homes(d)).catch(() => null); }
+// the records for the city that a tile belongs to, or null where a city has none. A file that was never made is not one that got lost, so it isn't counted among those: a website says
+// 404, and the checks read from the disk
+const none = (e) => { if (e?.gone) news.missed--; return null; };
+export function homesOf(url) { return homes ||= load(url.replace(/tiles\/[^/]+$/, `homes.${EXT}`)).then((d) => new Homes(d), none).catch(() => null); }
 
 const key = (x, y, seed) => `${x},${y},${seed}`;
 export class Homes {
