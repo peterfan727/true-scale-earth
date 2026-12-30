@@ -7,7 +7,7 @@ import { FINISH, KERB } from './site.js';
 import { visited } from './later.js';
 
 export const KINDS = ['concrete', 'stone', 'wood'];
-const RISE = .165, TREAD = .24, PART = .85, GENTLE = 1.5, SEEN = 170, CELL = 90, { max, min, hypot, round, ceil } = Math;
+const RISE = .165, TREAD = .24, PART = .85, GENTLE = 1.5, SEEN = 170, CELL = 90, FALL = .7, { max, min, hypot, round, ceil } = Math;
 const LOOK = [
   { top: { c: '#a3a19b', r: .92, finish: FINISH.concrete }, front: { c: '#7f7d78', r: .95 }, side: { c: '#96948e', r: .93, finish: FINISH.concrete } },
   { top: { c: '#8d8a84', r: .9, finish: FINISH.slabs }, front: { c: '#6f6c67', r: .92 }, side: { c: '#7f7c76', r: .9, finish: FINISH.stone } },
@@ -72,12 +72,15 @@ function zigzag(s, { plates, rails }, land) {
 
 // `list`: flights on the land. `up`: flights from a walkway in the air, [kind, width, 1 if nothing else carries it or 2 beside a folded ramp that has the railings, height of the first end, height of the last, x, y, …]
 export function stairs(s, list, up = [], ramps = []) {
-  const { terrain } = s, land = (p) => terrain.level(p[0], p[1]) + KERB, cells = new Map(), made = []; for (const r of ramps) zigzag(s, r, land);
-  for (const [row, height, foot, bare] of [...list.map((r) => [r, land]), ...up.map(([kind, wide, own, a, b, ...xy]) => [[kind, wide, ...xy], slope(a, b, xy), own && land, own === 2])]) {
+  const { terrain } = s, land = (p) => terrain.level(p[0], p[1]) + KERB, meet = (z, x, y) => Math.abs(z - land([x, y])) < .3 ? max(z, land([x, y])) : z, cells = new Map(), made = [];      // meet: an end on the land lies as high as the land is drawn, or its paving covers the last step
+  for (const r of ramps) zigzag(s, r, land);
+  for (const [row, height, foot, bare] of [...list.map((r) => [r, land]), ...up.map(([kind, wide, own, a, b, ...xy]) => [[kind, wide, ...xy], slope(meet(a, xy[0], xy[1]), meet(b, xy.at(-2), xy.at(-1)), xy), own && land, own === 2])]) {
     const f = flight(height, row); if (!f) continue; const { at, risers, wide, z0, z1, rise, L } = f, w = wide / 2 + .1, n = risers.length; made.push(f);
     // wheels and feet feel a slope through the middle of the steps, level on the landings
     const way = [[risers[0] - .15, z0], [risers[0], z0 + rise / 2]]; for (let k = 1; k < n; k++) if (risers[k] - risers[k - 1] >= PART) way.push([risers[k - 1] + .3, z0 + k * rise], [risers[k] - .15, z0 + k * rise], [risers[k], z0 + (k + .5) * rise]); way.push([min(L, risers[n - 1] + .15), z1], [L, z1]);
     for (let i = 1; i < way.length; i++) { const [[d, a], [e, b]] = [way[i - 1], way[i]]; if (e - d < .02) continue; const m = max(1, ceil((e - d) / 4)); for (let j = 0; j < m; j++) { const t = [j / m, (j + 1) / m].map((k) => [d + (e - d) * k, a + (b - a) * k]), [p, q, r, o] = [[...at(t[0][0], -w), t[0][1]], [...at(t[1][0], -w), t[1][1]], [...at(t[1][0], w), t[1][1]], [...at(t[0][0], w), t[0][1]]]; s.tri(p, q, r, null); s.tri(p, r, o, null); } }
+    // a flight in the air has its handrails on both sides (see draw), and they hold: beside them it goes down to the land
+    if (height !== land && !bare && row[0] !== 2 && n >= 5 && row[1] >= 2) for (const u of [-w, w]) for (let i = 1; i < way.length; i++) { const [[d, a], [e, b]] = [way[i - 1], way[i]], m = max(1, ceil((e - d) / 1.5)); for (let j = 0; j < m; j++) { const [[p, y], [q, z]] = [j / m, (j + 1) / m].map((k) => [d + (e - d) * k, a + (b - a) * k]), A = at(p, u), B = at(q, u); if (max(y - land(A), z - land(B)) > FALL) s.rails.push(...A, ...B, max(y, z) + .92, min(y, z) - .3); } }
     const m = at(L / 2), key = `${round(m[0] / CELL)},${round(m[1] / CELL)}`; if (!cells.has(key)) cells.set(key, []); cells.get(key).push([row, m, height, foot || height, bare]);
   }
   // a flight is worked out again when someone comes: kept, all of them together would take half a megabyte. By then other models may stand in its way

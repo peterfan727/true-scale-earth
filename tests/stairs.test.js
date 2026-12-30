@@ -1,7 +1,7 @@
 // True Scale Earth, © 2026 Isaiah Macadam and contributors. AGPL-3.0-or-later with additional terms: LICENSE-EXCEPTION.md
 // Outdoor stairs (src/world/stairs.js): steps follow the ground, none of it shows through them, and landings stay level.
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import { gunzipSync } from 'node:zlib';
-import { parse } from '../src/city/format.js'; import { landOf } from '../tools/rock.mjs'; import { Site } from '../src/world/site.js'; import { flight, stairs } from '../src/world/stairs.js';
+import { parse } from '../src/city/format.js'; import { landOf } from '../tools/rock.mjs'; import { KERB, Site } from '../src/world/site.js'; import { flight, stairs } from '../src/world/stairs.js';
 
 // 3 m up in 6 m, 2 m level, and again 1.5 m up in 3 m, with 4 m of level street before it
 const hill = ([x]) => x < 4 ? 0 : x < 10 ? (x - 4) / 2 : x < 12 ? 3 : x < 15 ? 3 + (x - 12) / 2 : 4.5;
@@ -17,6 +17,13 @@ test('whoever walks up the stairs stands on them, not in them', () => {
   const s = new Site({ level: (x, y) => hill([x, y]) - .15 }); stairs(s, [[0, 3, 0, 0, 18, 0]]); let was = -1;
   assert.ok(s.tiles.length, 'the game takes the ground to walk on from the tiles of a model');
   for (let x = 4.2; x < 14.5; x += .1) { const z = s.land.at(x, .5, was + .5); assert.ok(z !== null && z >= was - .01, `${x}`); assert.ok(z > hill([x]) - .02 && z < hill([x]) + .4, `${x}: ${z}`); was = z; }
+});
+
+test('a flight in the air ends on the land as it is drawn, and its handrails hold', () => {
+  const s = new Site({ level: () => 3.1 }), [f] = stairs(s, [], [[0, 2.4, 0, 7.9, 3.05, 0, 0, 16.6, 0]]); assert.ok(Math.abs(f.z0 - 3.1 - KERB) < .02, `its foot lies at ${f.z0}`); assert.ok(Math.abs(f.z1 - 7.9) < .02);
+  const rows = []; for (let i = 0; i < s.rails.length; i += 6) rows.push(s.rails.slice(i, i + 6)); const by = (x, side) => rows.find(([ax, ay, bx]) => Math.sign(ay) === side && Math.min(ax, bx) <= x && Math.max(ax, bx) >= x);
+  for (const x of [1, 5, 10]) for (const side of [1, -1]) { const r = by(x, side), z = s.land.at(x, 0, 99); assert.ok(r && r[4] > z + .6 && r[5] < z, `no rail beside the steps at ${x}, ${side}`); }
+  assert.ok(!by(16, 1) && !by(16, -1), 'a rail where it is only a step down'); const low = new Site({ level: () => 3.1 }); stairs(low, [[0, 2.4, 0, 0, 16, 0]]); assert.equal(low.rails.length, 0);
 });
 
 test('a flight up to a bridge climbs to the height it is given, not along the ground', () => {
