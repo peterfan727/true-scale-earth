@@ -18,7 +18,13 @@ function open(city) {
   const base = new URL(`../public/data/${city}/`, import.meta.url), raw = (n) => { const b = gunzipSync(readFileSync(new URL(n, base))); return parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); }, man = JSON.parse(readFileSync(new URL('city.json', base))), terr = raw('terrain.bin');
   return { base, raw, man, terr, T: landOf(terr, man, base) };
 }
+const BY = 30;                                                                     // m from the water within which paving can run down into it. The outline of the sea in city.json is off by some metres
+const toLine = (r, x, y) => { let best = 1e9; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const dx = r[i] - r[j], dy = r[i + 1] - r[j + 1], t = Math.min(1, Math.max(0, ((x - r[j]) * dx + (y - r[j + 1]) * dy) / (dx * dx + dy * dy || 1))); best = Math.min(best, Math.hypot(x - r[j] - dx * t, y - r[j + 1] - dy * t)); } return best; };
+// is there water at a place or beside it: the sea, a river or a lake? Whole districts lie as low as the sea behind their dikes, with slopes that lead to none
+export const byWater = (man, x, y) => { let c = false; for (const p of [...man.water, ...(man.lakes || []).map((l) => l.p)]) { if (toLine(p, x, y) < BY) return true; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > y) !== (p[j + 1] > y) && x < (p[j] - p[i]) * (y - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; } return c; };
 const inside = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+// `houses`: outlines, each [the outer ring, its courtyards…]. A tree in a courtyard stands under the sky
+export const housedIn = (houses, x, y) => houses.some(([r, ...yards]) => inside(r, x, y) && !yards.some((q) => inside(q, x, y)));
 
 // one share of the tiles
 async function look({ city, part, of }) {
@@ -43,7 +49,7 @@ async function look({ city, part, of }) {
       if (built != null && Math.abs(top[v * n + u] - built) < .6 && top[v * n + u] > built + .01) say('poke', x, y, top[v * n + u] - built, `mapped ground (surface ${m}) comes up through a hand-made one`); if (built != null) continue;
       if (s > (soft ? LIMIT.bank : LIMIT.steep)) say(soft ? 'bank' : 'steep', x, y, s, `surface ${m} slopes ${Math.round(s * 100)}%`);
       if (soft) continue; let bend = 0; for (const [a, b] of [[4, 0], [0, 4], [2.8, 2.8], [2.8, -2.8]]) bend = Math.max(bend, Math.abs(g(x + a, y + b) - 2 * z + g(x - a, y - b)) / 4);
-      if (bend > LIMIT.bend) say('bend', x, y, bend, `surface ${m} bends by ${Math.round(bend * 100)}% within 4 m`); if (!ROADWAY.has(m) && !SHORE.has(m) && z < sea + 1.1 && s > .12) say('dive', x, y, s, `surface ${m} runs down to ${z.toFixed(1)} m, the water is at ${sea}`);
+      if (bend > LIMIT.bend) say('bend', x, y, bend, `surface ${m} bends by ${Math.round(bend * 100)}% within 4 m`); if (!ROADWAY.has(m) && !SHORE.has(m) && z < sea + 1.1 && s > .12 && byWater(man, x + d.x, y + d.y)) say('dive', x, y, s, `surface ${m} runs down to ${z.toFixed(1)} m, the water is at ${sea}`);
     }
     // grooves: a long edge of the lawn's triangles that runs too low shows as a dark, dead straight trench. Where a lawn is drawn at a height of its own (on a deck, a terrace), the ground under it says nothing about it
     { const seen = new Set(); for (let q = 0; q < idx.length; q += 3) { const m = mat[idx[q] * 4]; if ((m !== 2 && m !== 10) || nor[idx[q] * 4 + 1] < 20) continue; for (const [a, b] of [[idx[q], idx[q + 1]], [idx[q + 1], idx[q + 2]], [idx[q + 2], idx[q]]]) { const e = a < b ? a * 4194304 + b : b * 4194304 + a; if (seen.has(e)) continue; seen.add(e);
@@ -65,8 +71,8 @@ async function look({ city, part, of }) {
       if (long >= 1) say('gap', (ax + bx) / 2, (ay + by) / 2, long, `a line of ${long} m where you see through the ground, beside surface ${mat[a * 4]}`); if (thin >= 1) say('seam', (ax + bx) / 2, (ay + by) / 2, thin, `a hair-thin line of ${thin} m where the sea or the sky shines through, between a lawn and surface ${mat[a * 4]}: the lawn has to run on a little below its neighbour`);
     }
     // furniture
-    const t = raw(`tiles/${id}.bin`), rings = []; { let q = 0, o = 0; for (let p = 0; p < t.pb.length; p++) for (let r = 0; r < t.pr[p]; r++) { const ring = []; for (let c = t.rn[q++]; c > 0; c--, o += 2) ring.push([t.xy[o] / 50, t.xy[o + 1] / 50]); if (!r && t.pz[p * 2] / 100 - 20 < g(...ring[0]) + 1.5) rings.push(ring); } let mr = 0; for (let m = 0; m < t.mb.length; m += 5) { rings.push(Array.from({ length: t.mb[m + 3] }, (_, c) => [t.mr[(mr + c) * 3], t.mr[(mr + c) * 3 + 1]])); mr += t.mb[m + 3]; } }
-    const boxes = rings.map((r) => [Math.min(...r.map((p) => p[0])), Math.min(...r.map((p) => p[1])), Math.max(...r.map((p) => p[0])), Math.max(...r.map((p) => p[1]))]), housed = (x, y) => rings.some((r, c) => x > boxes[c][0] && x < boxes[c][2] && y > boxes[c][1] && y < boxes[c][3] && inside(r, x, y));
+    const t = raw(`tiles/${id}.bin`), rings = []; { let q = 0, o = 0; for (let p = 0; p < t.pb.length; p++) for (let r = 0, whole = null; r < t.pr[p]; r++) { const ring = []; for (let c = t.rn[q++]; c > 0; c--, o += 2) ring.push([t.xy[o] / 50, t.xy[o + 1] / 50]); if (r) whole?.push(ring); else if (t.pz[p * 2] / 100 - 20 < g(...ring[0]) + 1.5) rings.push(whole = [ring]); } let mr = 0; for (let m = 0; m < t.mb.length; m += 5) { rings.push([Array.from({ length: t.mb[m + 3] }, (_, c) => [t.mr[(mr + c) * 3], t.mr[(mr + c) * 3 + 1]])]); mr += t.mb[m + 3]; } }
+    const boxes = rings.map(([r]) => [Math.min(...r.map((p) => p[0])), Math.min(...r.map((p) => p[1])), Math.max(...r.map((p) => p[0])), Math.max(...r.map((p) => p[1]))]), housed = (x, y) => rings.some((r, c) => x > boxes[c][0] && x < boxes[c][2] && y > boxes[c][1] && y < boxes[c][3] && housedIn([r], x, y));
     const list = [];
     for (let o = 0; o < d.objs.length; o += 5) {
       const [X, Y, Z, a, kind] = d.objs.subarray(o, o + 5), x = X - d.x, y = Y - d.y, what = KINDS[kind]?.[0] ?? `kind ${kind}`, up = d.high[o / 5]; things++; if (PIECES.has(kind)) continue; const c = Math.cos(a), s = Math.sin(a), foot = FEET[what];
