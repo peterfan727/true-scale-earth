@@ -42,6 +42,8 @@ The mix belongs in `cities/<city>/people.json`, beside how full each street is. 
 
 **Real ground lower than 0.95 m above the sea?** Set `"low_ground"` in `city.json`, in metres above `sea_level`. Ground below it counts as water that the scan saw, or as a pit filled since, and step `03` lays it anew from the ground around it. Without it that is 0.95, as Vancouver needs, and on low land it lifts real streets and lawns. Choose a height below the lowest real ground.
 
+**Did the ground change after the scan?** Two more settings in `city.json` name such places one by one, each with its `name`, the `box` around it (west, south, east, north, in metres from the origin), a `source` and a `date`. `"filled"` is for pits and building sites that are level now: what lies there lower than `below` is laid anew from the ground around it. `"banks"` is for slopes that step `05` would take for a wall: no terrace is built there. Use a newer scan to show it, never a guess.
+
 ## Start a new city
 
 1. `npm run tasks -- --about <city> --live` shows whether somebody is working on it. Then open an issue with the form "I want to help".
