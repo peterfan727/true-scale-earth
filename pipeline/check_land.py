@@ -7,9 +7,11 @@ from scipy.ndimage import binary_erosion, label
 from common import *
 from raster import burn
 
+LOW = ("lagoon", "lake", "pond", "stream", "river", "canal", "drain", "ditch")      # mapped water inland, whose bed and banks may lie below the sea
+
 if __name__ == "__main__":
     g, sea = np.load(CACHE / "ground.npy"), np.load(CACHE / "sea.npy")
-    low_by_nature = burn(shapely.buffer([r["geometry"] for r in layer("land") if r["class"] in ("beach", "sand", "shingle", "wetland")] + [r["geometry"] for r in layer("water") if r["class"] in ("lagoon", "lake", "pond", "stream", "river")], 15), 1.0)
+    low_by_nature = burn(shapely.buffer([r["geometry"] for r in layer("land") if r["class"] in ("beach", "sand", "shingle", "wetland")] + [r["geometry"] for r in layer("water") if r["class"] in LOW], 15), 1.0)
     low = binary_erosion(~sea & ~low_by_nature & (g < CFG["sea_level"]), iterations=4); parts, n = label(low); bad = []
     for i in range(1, n + 1):
         y, x = np.nonzero(parts == i) if n < 40 else np.unravel_index(np.flatnonzero(parts.ravel() == i), parts.shape); bad.append((len(x), int(x.mean() + X0 - OX), int(y.mean() + Y0 - OY), round(float(g[y, x].min()), 1)))
