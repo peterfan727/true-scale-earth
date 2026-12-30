@@ -369,7 +369,7 @@ function apart(faces, pos) {
   // how far a stands in front of b at both ends of what they share, or nothing when they are well apart
   const gaps = (a, b) => {
     if (a.rings) { const g = a.z - b.z; return Math.abs(g) < reach && (over(a, b) || over(b, a)) ? [g, g] : null; }
-    const c = a.nx * b.nx + a.ny * b.ny, lo = Math.max(a.u0, b.u0), hi = Math.min(a.u1, b.u1); if (c < .999 || hi - lo < .1 || Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) < .1) return null;
+    const c = a.nx * b.nx + a.ny * b.ny, lo = Math.max(a.u0, b.u0), hi = Math.min(a.u1, b.u1); if (c < .999 || hi - lo < .02 || Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) < .1) return null;
     const s = b.ny * a.nx - b.nx * a.ny, g = a.at * c + lo * s - b.at, h = a.at * c + hi * s - b.at; return Math.min(Math.abs(g), Math.abs(h)) < reach || g * h < 0 ? [Math.min(g, h), Math.max(g, h)] : null;
   };
   for (const f of faces) {

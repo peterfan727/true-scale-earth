@@ -41,4 +41,5 @@ b = dict(id="c", name=None, src="lidar", front=4., area=L * W, c=[0, 0], top=1, 
 assert halls.fit([b], set(), wing, lambda f, q: [f(v) for v in q]) and len(b["prisms"]) in (4, 5), b
 low, *roofs = b["prisms"]; assert low["o"] == box(30, 20) or abs(Polygon(low["o"]).area - 2400) < 1; assert abs(sum(Polygon(p["o"]).area for p in roofs) - 2400) < 5 and all(abs(p["z"][0] - low["z"][1]) < 1e-6 and len(p["wing"][2]) == 2 for p in roofs), roofs
 assert {round(p["wing"][3] + p["wing"][1]) for p in roofs} == {13, 15, 16} and abs(ridge(b) - 12) < .5, [p["wing"] for p in roofs]
+assert min(p["z"][1] for p in roofs) - low["z"][1] > .22, "the board along the lowest eaves lies in one plane with the one on the walls below: both flicker"
 print("halls: ok")

@@ -148,7 +148,7 @@ def wings(b, scan):
             if g.geom_type == "Polygon" and g.area > 3: out.append((shapely.geometry.polygon.orient(g), ang if n else ang + math.pi / 2, strips if n else [[-m, v] for m, v in strips]))
     levels = np.array([q["z"][1] - b["front"] for q in b["prisms"]]); now = float((np.abs(h[:, None] - levels).min(1) < .6).mean())
     if near < CLOSE or near < now + BETTER: return None
-    seats = [seat(g.exterior.coords, a, l) for g, a, l in out]; low = min(q[0] for q in seats) - .05
+    seats = [seat(g.exterior.coords, a, l) for g, a, l in out]; low = min(q[0] for q in seats) - .25      # clear of the board along the eaves, which hangs .1 below them: two boards in one plane flicker
     if low < 2 or max(q[0] + q[1][1] for q in seats) > h.max() + 1.5: return None
     first = b["prisms"][0]; ring = lambda r: [[round(float(v), 3) for v in q[:2]] for q in r.coords[:-1]]
     return [dict(first, z=[first["z"][0], b["front"] + low])] + [dict(o=ring(g.exterior), i=[ring(r) for r in g.interiors], z=[b["front"] + low, b["front"] + e], wing=[*q, b["front"] + e, g.area]) for (g, *_), (e, q) in zip(out, seats)]
