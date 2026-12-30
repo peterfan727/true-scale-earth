@@ -20,6 +20,12 @@ with tempfile.TemporaryDirectory() as d:
     assert out.contains(shapely.Point(22, 62)), "the lawn goes on below the tree"
     strip = lawns.found(street, free.difference(shapely.box(0, 57, 100, 58.8))); assert strip.contains(shapely.Point(30, 59.4)), "no strip of paving along the edge"
     assert not out.intersects(shapely.box(0, 40, 100, 55)), "the street and what lies beside it stay"
+    np.savez_compressed(Path(d) / "shine.npz", shine=np.where(m > 0, 100, 0).astype(np.uint8)); assert lawns.found(street, free).is_empty, "a place without a lawn is an answer, not a stop"
+    # some surveys store the strength of an echo on a scale of a few hundred: the lawn is as clear there, and a full scale gives what it always gave
+    n = np.ones((60, 60), np.float32); full = np.full((60, 60), 25600, np.float32); full[20:40, 20:40] = 48640; full[:4] = 0; n[:4] = 0
+    def shine(total): lawns.write(total, n); return np.load(Path(d) / "shine.npz")["shine"]
+    a, b = shine(full), shine(full / 200); assert a[30, 30] == 190 and a[50, 50] == 100 and a[0, 0] == 0, "a full scale stays in steps of 256"
+    assert abs(b[30, 30] / b[50, 50] - 1.9) < .03 and b[50, 50] > 40 and b[0, 0] == 0, "a faint scan keeps the difference between grass and asphalt"
 # the quick way to cut a block out of the map stops at some corners (three small test areas did): then the thorough one gives the same
 ring = shapely.box(0, 0, 100, 100).difference(shapely.box(20, 20, 40, 60)); quick = lawns.within(ring, 10, 10, 50, 50); clip = shapely.clip_by_rect
 def stops(*_): raise shapely.errors.GEOSException("Invalid number of points in LinearRing")

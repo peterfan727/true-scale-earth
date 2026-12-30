@@ -23,6 +23,7 @@ SHADE = 7                    # m: how far the open ground beside a tree speaks f
 SLIVER = 1.6                 # m: no strip of paving narrower than this along a lawn
 BLOCK, RIM = 400, 40        # cells: the lawns are outlined in squares of this size, with this much around them
 SEAM = .12                   # m: how far the outline of a lawn may be off
+FAINT, BRIGHT = 2560, 160    # a scan whose brightest hundredth stays below FAINT was stored on a smaller scale: its brightest hundredth then gets the step BRIGHT
 PART = 2000                  # rows of cells that are worked on at a time
 CARS = .5                    # m: what stands higher above the lowest point beside it is not ground
 
@@ -45,9 +46,12 @@ def strength(path):
 
 
 def write(total, count):
-    """The mean around each cell, in 255 steps of 256; 0 is unknown."""
-    total, count = ndi.gaussian_filter(total, 1.2), ndi.gaussian_filter(count, 1.2)
-    np.savez_compressed(CACHE / "shine.npz", shine=np.where(count > .12, np.clip(total / np.maximum(count, 1e-3) / 256, 1, 255), 0).astype(np.uint8))
+    """The mean around each cell, in 255 steps of 256; 0 is unknown. Some surveys store the strength up to 65,535 and some only up to a few hundred,
+    where steps of 256 would make every cell the same. Everybody who reads this compares places with each other, so the size of a step is free."""
+    total, count = ndi.gaussian_filter(total, 1.2), ndi.gaussian_filter(count, 1.2); known = count > .12; mean = total / np.maximum(count, 1e-3)
+    top = float(np.percentile(mean[known], 99)) if known.any() else FAINT; step = 256 if top >= FAINT else max(top, 1e-3) / BRIGHT
+    if step != 256: print("faint echoes: one step of the lawn map is", round(step, 3), "instead of 256")
+    np.savez_compressed(CACHE / "shine.npz", shine=np.where(known, np.clip(mean / step, 1, 255), 0).astype(np.uint8))
 
 
 def main():
@@ -117,7 +121,7 @@ def found(streets, free):
     with Pool(4) as pool: out = [g for g in pool.imap(lawn, blocks(mask, free)) if not g.is_empty]
     out = whole(shapely.union_all(out, grid_size=.001))
     out = out.simplify(SEAM).buffer(SEAM, join_style="mitre")      # twelve times fewer corners. It reaches a little way under what lies beside it, so that no slit opens; step 05 cuts that off
-    print("lawns that no map knows:", round(out.area), "m2, echo of asphalt", round(road * 256), "biggest", sorted([(round(p.area), round(p.centroid.x), round(p.centroid.y)) for p in shapely.get_parts(out)], reverse=True)[:12]); return out
+    print("lawns that no map knows:", round(out.area), "m2, echo of asphalt", round(road * 256), "biggest", sorted([(round(p.area), round(p.centroid.x), round(p.centroid.y)) for p in shapely.get_parts(out) if not p.is_empty], reverse=True)[:12]); return out
 
 
 if __name__ == "__main__": sys.exit(main())
