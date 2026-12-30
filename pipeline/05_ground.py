@@ -13,7 +13,7 @@ from shapely.geometry import LineString, Polygon, box, MultiPolygon, Point
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 import mapbox_earcut as earcut
-import abutments, banks, benches, brims, camber, common, decking, hold, kerbs, lawns, planks, plazas, ponds, promenade, ribbons, shopfloor, spans, strips, terraces, widths, zigzag
+import abutments, banks, benches, brims, camber, canals, common, decking, hold, kerbs, lawns, planks, plazas, ponds, promenade, ribbons, shopfloor, spans, strips, terraces, widths, zigzag
 from common import *
 from raster import burn
 import lanes
@@ -425,6 +425,7 @@ if __name__ == "__main__":
     # --- surface partition ---------------------------------------------------
     sea = shapely.union_all([r["geometry"] for r in water if r["class"] == "ocean"]).intersection(EXT)
     lakes = [r for r in water if r["class"] in ("lagoon", "lake", "pond", "water", "stream", "river") and r["geometry"].geom_type in ("Polygon", "MultiPolygon") and r["geometry"].area > 60 and r["geometry"].intersects(EXT)]
+    lakes += canals.open_water([r for r in water if r["class"] in canals.KINDS and r["geometry"].intersects(EXT)], g1, shapely.union_all([r["g"].buffer(r["w"]) for r in streets + alleys]), (X0 - OX, Y0 - OY)); print("canals and drains with water", len([r for r in lakes if r["class"] in canals.KINDS]), flush=True)
     lake = shapely.union_all([shapely.make_valid(r["geometry"]) for r in lakes]).difference(sea)
     buf = lambda rs, x=0: shapely.union_all([r["g"].buffer(r["w"] + x, quad_segs=5) for r in rs]) if rs else Polygon()
     wide = lambda rs, x: shapely.union_all([lanes.body(r, x) for r in rs])      # the same on each side of the curbs, which need not be equally far from the mapped line

@@ -294,7 +294,7 @@ for k, sl in enumerate(ndi.find_objects(lab), 1):
     mast = z.max() > 6.5 and z.max() - np.percentile(z, 90) > 2.5 and L_ < 20; BT.append([x, y, ang, L_, min(B_, L_ * .36), 1 if mast else 2 if L_ > 12.5 else 0])
 print("moored boats", len(BT), "with masts", sum(b[5] == 1 for b in BT))
 
-low = drawn(water=True); dry_ = at(ndi.minimum_filter(low, 5), T[:, 0], T[:, 1]) > CFG["sea_level"] + .3; print("trees that would stand in the water", int((~dry_).sum())); T, cr = T[dry_], cr[dry_]
+low = drawn(water=True); dry_ = at(ndi.minimum_filter(low, 5), T[:, 0], T[:, 1]) > CFG["sea_level"] + .4; print("trees that would stand in the water", int((~dry_).sum())); T, cr = T[dry_], cr[dry_]
 built = burn([G["final"]["road"]] + list(B), 1.0); T = woods.beside(T, np.array([q[1:3] for q in P if q[0] in (0, 1, 2, 4, 8, 9, 10, 11, 15)], float), lambda x, y: ~at(built, x, y))
 
 body = solids(); free = ~shapely.contains_xy(body, T[:, 0], T[:, 1]) if not body.is_empty else np.ones(len(T), bool); print("trees that would grow through hand-made buildings", int((~free).sum())); T, cr = T[free], cr[free]
