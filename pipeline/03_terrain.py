@@ -35,9 +35,10 @@ def terraces(v, dsm, inside, seg):
 
 def drowned(g, sea):
     """Ground on the land side of the mapped shore that the scan shows as water or as a pit below it: land that was made, or
-    building sites that were filled, after the scan. Its height has to come from the ground around it. Beaches may be low."""
+    building sites that were filled, after the scan. Its height has to come from the ground around it. Beaches may be low.
+    A city on low land says in city.json, as `low_ground`, how high above the sea such ground may at most lie."""
     beach = burn(shapely.buffer([r["geometry"] for r in layer("land") if r["class"] in ("beach", "sand", "shingle", "wetland")], 15), 1.0)
-    low = ~sea & ~beach & ~edges.banks() & (g < CFG["sea_level"] + .95); wide = binary_dilation(binary_erosion(low, iterations=5), iterations=6) & low
+    low = ~sea & ~beach & ~edges.banks() & (g < CFG["sea_level"] + CFG.get("low_ground", .95)); wide = binary_dilation(binary_erosion(low, iterations=5), iterations=6) & low
     parts, n = label(wide); size = np.bincount(parts.ravel()); keep = size > 300; keep[0] = False
     print("land under water in the scan:", int(keep.sum()), "places,", int(size[keep].sum()), "m2"); return binary_dilation(keep[parts], iterations=9) & ~sea
 

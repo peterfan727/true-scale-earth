@@ -40,6 +40,8 @@ The mix belongs in `cities/<city>/people.json`, beside how full each street is. 
 
 **Mountains near by higher than 2,500 m?** Set `"ceiling"` in `city.json` to about 1,000 m more than the highest, so that planes can clear them. Without it they climb to 3,500 m.
 
+**Real ground lower than 0.95 m above the sea?** Set `"low_ground"` in `city.json`, in metres above `sea_level`. Ground below it counts as water that the scan saw, or as a pit filled since, and step `03` lays it anew from the ground around it. Without it that is 0.95, as Vancouver needs, and on low land it lifts real streets and lawns. Choose a height below the lowest real ground.
+
 ## Start a new city
 
 1. `npm run tasks -- --about <city> --live` shows whether somebody is working on it. Then open an issue with the form "I want to help".
