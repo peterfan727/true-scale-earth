@@ -58,30 +58,66 @@ def cut_tile(a):
     """Triangulate one 400 m tile's partial cells."""
     tx, ty, mats = a
     T, C = 400, 8
-    full = np.full((T // C, T // C), 255, np.uint8); tris = {}
+    full = np.full((T // C, T // C), 255, np.uint8); found = []
     bx = [(i, j, box(tx + i * C, ty + j * C, tx + i * C + C, ty + j * C + C)) for j in range(T // C) for i in range(T // C)]
     bg = np.array([b for *_, b in bx])
     for m, g in mats:
         shapely.prepare(g)
         cov = shapely.covers(g, bg); hit = shapely.intersects(g, bg) & ~cov
         for k in np.flatnonzero(cov): full[bx[k][1], bx[k][0]] = m
-        V, I = [], []; n = 0
-        for p in shapely.get_parts(shapely.intersection(bg[hit], g)):
+        for k, p in zip(np.flatnonzero(hit), shapely.intersection(bg[hit], g)):
             for q in ALL(p):
                 if q.geom_type != "Polygon" or q.area < .002: continue
-                r = [np.asarray(q.exterior.coords)[:-1]] + [np.asarray(h.coords)[:-1] for h in q.interiors]
-                v = np.vstack(r); e = np.cumsum([len(x) for x in r]).astype(np.uint32)
-                t = earcut.triangulate_float64(v, e).reshape(-1, 3)
-                a_, b_, c_ = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
-                cr = (b_[:, 0] - a_[:, 0]) * (c_[:, 1] - a_[:, 1]) - (b_[:, 1] - a_[:, 1]) * (c_[:, 0] - a_[:, 0])
-                t = np.where((cr < 0)[:, None], t[:, ::-1], t)[np.abs(cr) > 1e-5]
-                V.append(v); I.append(t + n); n += len(v)
-        if V:
-            v = np.round((np.vstack(V) - [tx, ty]) * 100).astype(np.int32); i = np.vstack(I)
-            u, inv = np.unique(v, axis=0, return_inverse=True); i = inv.reshape(-1)[i]
-            i = i[(i[:, 0] != i[:, 1]) & (i[:, 1] != i[:, 2]) & (i[:, 0] != i[:, 2])]
-            tris[m] = (u.astype(np.uint16), i.astype(np.uint16) if len(u) < 65536 else i.astype(np.uint32))
-    return tx, ty, full, tris
+                found.append((m, k, [np.round((np.asarray(r.coords)[:-1] - [tx, ty]) * 100).astype(np.int64) for r in (q.exterior, *q.interiors)]))
+    return tx, ty, full, {m: (v.astype(np.uint16), i.astype(np.uint16) if len(v) < 65536 else i.astype(np.uint32)) for m, (v, i) in fitted(found, C * 100).items()}
+
+
+NEAR, ON = 3, 1.5      # cm: corners on a line of the grid that become one, less than thin.py moves an edge; and how far beside an edge a corner of its neighbour may lie
+
+
+def fitted(found, cell):
+    """Two surfaces that share an edge were cut along the grid one by one, and where the edge crosses a line of the grid each rounded that point for
+    itself. Many ended a centimetre or two apart: over the 8 m of a cell that is a gap that one sees through, or a strip that lies double. And where
+    only one of them had a corner on the edge, the other ran past it. Here corners on a line of the grid that are NEAR to each other become one, and
+    each surface gets the corners of its neighbours. `found` = [(material, number of the cell, rings in cm)] -> {material: (corners in cm, triangles)}"""
+    if not found: return {}
+    every = np.unique(np.vstack([r for *_, rs in found for r in rs]), axis=0); to = {}
+    for a in (0, 1):
+        b = 1 - a; on = every[(every[:, a] % cell == 0) & (every[:, b] % cell != 0)]; on = on[np.lexsort((on[:, b], on[:, a]))]; last = None
+        for p in on.tolist():
+            if min(p[b] % cell, -p[b] % cell) <= NEAR: q = list(p); q[b] = round(p[b] / cell) * cell; to[tuple(p)] = tuple(q); last = None      # beside a corner of the grid, which stays
+            elif last and last[a] == p[a] and p[b] - last[b] <= NEAR: to[tuple(p)] = tuple(last)
+            else: last = p
+    cells, out = {}, {}
+    for m, k, rings in found:
+        rings = [once(np.array([to.get(p, p) for p in map(tuple, r.tolist())], np.int64)) for r in rings]
+        if len(rings[0]) > 2: cells.setdefault(k, []).append((m, [r for r in rings if len(r) > 2]))
+    for parts in cells.values():
+        own = np.unique(np.vstack([r for _, rs in parts for r in rs]), axis=0)
+        for m, rings in parts:
+            if len(parts) > 1: rings = [corners(r, own) for r in rings]
+            v = np.vstack(rings); i = earcut.triangulate_float64(v.astype(np.float64), np.cumsum([len(r) for r in rings]).astype(np.uint32)).reshape(-1, 3).astype(np.int64); a, b, c = v[i[:, 0]], v[i[:, 1]], v[i[:, 2]]
+            w = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]); i = np.where((w < 0)[:, None], i[:, ::-1], i)[w != 0]
+            V, I, n = out.setdefault(m, ([], [], [0])); V.append(v); I.append(i + n[0]); n[0] += len(v)
+    done = {}
+    for m, (V, I, _) in out.items():
+        u, inv = np.unique(np.vstack(V), axis=0, return_inverse=True); i = inv.reshape(-1)[np.vstack(I)]
+        if len(i): done[m] = (u, i)
+    return done
+
+
+def once(r):
+    """A ring without corners that follow themselves."""
+    return r[(r != np.roll(r, 1, 0)).any(1)]
+
+
+def corners(r, own):
+    """A ring with the corners of `own` that lie on its edges."""
+    e = np.roll(r, -1, 0) - r; L2 = (e ** 2).sum(1); d = own[None] - r[:, None]; t = (d * e[:, None]).sum(2); off = np.abs(d[..., 0] * e[:, None, 1] - d[..., 1] * e[:, None, 0])
+    K, P = np.nonzero((t > 0) & (t < L2[:, None]) & (off <= ON * np.sqrt(L2)[:, None]))
+    if not len(K): return r
+    has = {tuple(p) for p in r.tolist()}; more = sorted((k, t[k, p] / L2[k], p) for k, p in zip(K.tolist(), P.tolist()) if tuple(own[p].tolist()) not in has)
+    return once(np.insert(r, [k + 1 for k, *_ in more], own[[p for *_, p in more]], axis=0)) if more else r
 
 
 def partition(a):
