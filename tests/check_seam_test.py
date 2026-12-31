@@ -36,6 +36,29 @@ class Seam(unittest.TestCase):
         ground = np.frombuffer(fold(delta.astype(np.int16)), np.uint8)
         (folder / "terrain.bin").write_bytes(pack(dict(w=100, h=100, cell=4), dict(ground=ground)))
 
+    def pave(self, name, rectangles=(), cells=()):
+        """Patches in projected metres. Each cut patch has its own pair of local triangle indices."""
+        folder = self.root / "public/data" / name
+        manifest = folder / "city.json"
+        man = json.loads(manifest.read_text())
+        man["tiles"] = [[0, 0]]
+        manifest.write_text(json.dumps(man))
+        x, y = man["extent"][:2]
+        ox, oy = man["origin"]
+        whole = np.full((50, 50), 255, np.uint8)
+        for kind, west, south in cells:
+            whole[(south - oy - y) // 8, (west - ox - x) // 8] = kind
+        vertices, kinds = [], []
+        for kind, west, south, w, h in rectangles:
+            a, b = west - ox - x, south - oy - y
+            kinds.append(kind)
+            vertices.extend([(a, b), (a + w, b), (a + w, b + h), (a, b + h)])
+        n = len(kinds)
+        arrays = dict(cells=whole, gmat=np.array(kinds, np.uint8), gnv=np.full(n, 4, np.uint32),
+                      gni=np.full(n, 6, np.uint32), gv=np.rint(np.array(vertices) * 100).astype(np.uint16),
+                      gi=np.array([0, 1, 2, 0, 2, 3] * n, np.uint16))
+        (folder / "tiles/0_0.bin").write_bytes(pack(dict(x=x, y=y), arrays, dict(gv=2, gi=1)))
+
     def compare(self, status, *options):
         with redirect_stdout(io.StringIO()) as log:
             result = seam.main(["south", "north", "--write-points", str(self.out), *options])
@@ -61,6 +84,38 @@ class Seam(unittest.TestCase):
         self.build("north", 320, [1213, 2607], [(1, 20, 50), (19, 20, 40)])
         self.assertEqual([p["zone"] for p in self.compare(0)["places"]], ["edge", "edge"])
         self.assertEqual(self.compare(1, "--inside", "0")["ground"]["edge"]["samples"], 0)
+
+    def test_road_gap_in_middle(self):
+        self.pave("south", [(0, 1040, 2352, 8, 4)])
+        self.pave("north", [(0, 1040, 2352, 2, 4), (0, 1045, 2352, 3, 4)])
+        gap, = self.compare(1)["places"]
+        self.assertEqual(gap, dict(kind="road", zone="rest", only_in="south", at=[1043.5, 2354],
+                                   bounds=[1042, 2352, 1045, 2356], area_m2=12))
+
+    def test_edge_road_and_strict_area(self):
+        self.pave("north", [(0, 1040, 2321, 3, 4), (0, 1040, 2352, 1, 1)])
+        gap, = self.compare(0)["places"]
+        self.assertEqual((gap["zone"], gap["area_m2"], gap["only_in"]), ("edge", 12, "north"))
+        self.assertEqual(self.compare(1, "--inside", "0")["places"][0]["zone"], "rest")
+
+    def test_whole_cells_and_cut_triangles_line_up(self):
+        self.pave("south", cells=[(0, 1040, 2352), (1, 1048, 2352), (6, 1056, 2352), (3, 1064, 2352)])
+        self.pave("north", [(27, 1040, 2352, 8, 8), (1, 1048, 2352, 8, 8),
+                            (6, 1056, 2352, 8, 8), (3, 1064, 2352, 8, 8)])
+        self.assertEqual(self.compare(0)["places"], [])
+        self.pave("north", [(27, 1040, 2352, 8, 8)])
+        self.assertEqual({p["kind"] for p in self.compare(0)["places"]}, {"sidewalk", "bike", "path"})
+
+    def test_narrow_road_over_one_square_metre(self):
+        self.pave("south", [(0, 1040, 2352, .2, 5), (0, 1044, 2352, .2, 5.05)])
+        gap, = self.compare(1)["places"]
+        self.assertEqual(gap["area_m2"], 1.01)
+
+    def test_split_before_measuring(self):
+        self.pave("south", [(0, 1018, 2352, 5, 2)])
+        rest, edge = self.compare(1)["places"]
+        self.assertEqual((rest["zone"], rest["area_m2"]), ("rest", 6))
+        self.assertEqual((edge["zone"], edge["area_m2"]), ("edge", 4))
 
     def test_incompatible_maps(self):
         for y, crs, why in [(400, "EPSG:3157", "do not overlap"), (320, "EPSG:4326", "Different crs")]:
