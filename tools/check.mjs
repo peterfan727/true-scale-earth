@@ -77,7 +77,20 @@ for (const city of cities) {
     for (const k of ['what', 'name', 'by', 'surveyed', 'licence', 'url']) if (!s[k]) missing.push(`source ${i + 1} has no "${k}"`);
     if (s.url && !/^https:\/\//.test(s.url)) missing.push(`source ${i + 1} needs an https link`);
   });
-  if (conf.open_data && !sources.some((s) => s.url?.startsWith(conf.open_data.portal))) missing.push(`${conf.open_data.portal} is used but not listed`);
+  if (conf.open_data) {
+    const addresses = new Set();
+    for (const source of [conf.open_data, ...Object.values(conf.open_data.sources ?? {})]) {
+      if (source.format === 'dnv-shp') {
+        // The two ZIPs can share a credit and a licence page on the same site.
+        for (const url of Object.values(source.sets)) addresses.add(new URL(url).origin);
+      } else if (source.portal) addresses.add(source.portal);
+      else if (Object.keys(source.sets ?? {}).length) missing.push('open data lists need a portal');
+    }
+    for (const address of addresses) {
+      const start = address.replace(/\/$/, '');
+      if (!sources.some((s) => s.url === start || s.url?.startsWith(start + '/'))) missing.push(`${address} is used but not listed`);
+    }
+  }
   const own = existsSync(`${dir}/models`) ? readdirSync(`${dir}/models`, { recursive: true }).filter((m) => /\.(js|json)$/.test(m)) : [];
   for (const m of own) if (!/\b(source|scan|lidar|openstreetmap|own design)\b/i.test(readFileSync(`${dir}/models/${m}`, 'utf8').slice(0, 900))) missing.push(`models/${m} doesn't say where its facts come from`);
   report(!missing.length, missing.length ? `${city} sources: ${missing.join('; ')}` : `${city}: ${sources.length} sources and ${own.length} models say where they come from`);
