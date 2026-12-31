@@ -3,10 +3,10 @@
 
 usage: python tools/check_lists.py [city]        lists the places where too many are missing, and exits with an error if there are any
 
-The lists come from the portal in cities/<city>/city.json each time ("open_data"), so nobody can submit a list of their own. A tree or a lamp is there
+The lists come from the sources in cities/<city>/city.json each time ("open_data"), so nobody can submit a list of their own. A tree or a lamp is there
 when one stands within 3 m of its listed place, and each one counts once. What a hand-made model sets itself isn't seen. Up to a quarter of a square of 100 m may be missing: lists are older than some streets. A square where
-they are really gone, or where a model brings its own, goes into exceptions.json with the rule "list". Needs Python with numpy, requests, pyproj and scipy. Takes half a minute."""
-import json, sys
+they are really gone, or where a model brings its own, goes into exceptions.json with the rule "list". Needs Python with numpy, requests, pyproj and scipy, plus shapely for District files. Takes half a minute."""
+import json, os, sys, tempfile
 from pathlib import Path
 import numpy as np, requests
 from pyproj import Transformer
@@ -22,13 +22,73 @@ LAMPS = (8, 11, 22, 23, 24, 25, 26, 38, 40, 45, 46)      # LIGHTS in src/world/p
 CITY_SAYS = 16                                   # in the kind of a tree: it comes from the city's list
 
 
+def sources(conf):
+    data = conf.get("open_data", {})
+    return [data, *data.get("sources", {}).values()]
+
+
+def download(url, path, **options):
+    response = requests.get(url, timeout=300, **options)
+    response.raise_for_status()
+    path.write_bytes(response.content)
+
+
+def portal(conf, source, name, columns, path):
+    ask = source["sets"][name]
+    if isinstance(ask, str): ask = {"id": ask}
+    params = {"select": ",".join(["geo_point_2d", *columns])}
+    if "where" in ask: params["where"] = ask["where"]
+    download(f"{source['portal']}/api/explore/v2.1/catalog/datasets/{ask['id']}/exports/json", path, params=params)
+    rows = [q for q in json.loads(path.read_bytes()) if q["geo_point_2d"]]
+    points = [r["geo_point_2d"] for r in rows]
+    x, y = Transformer.from_crs(4326, conf["crs"], always_xy=True).transform([p["lon"] for p in points], [p["lat"] for p in points])
+    return np.column_stack([x, y]) - conf["origin"], rows
+
+
+def district(conf, url, name, path):
+    if not url.startswith("https://"): raise ValueError(f"Expected an HTTPS address for {name}")
+    download(url, path)
+    # common reads CITY on first import. An accuracy report may already have loaded another city.
+    previous = os.environ.get("CITY")
+    try:
+        os.environ["CITY"] = conf["id"]
+        import open_data
+    finally:
+        if previous is None: del os.environ["CITY"]
+        else: os.environ["CITY"] = previous
+    saved = open_data.CFG, open_data.OX, open_data.OY
+    try:
+        open_data.CFG = conf
+        open_data.OX, open_data.OY = conf["origin"]
+        rows = list(open_data.district_rows(path, name))
+    finally:
+        open_data.CFG, open_data.OX, open_data.OY = saved
+    return np.array([(r["g"].x, r["g"].y) for r in rows]).reshape(-1, 2), rows
+
+
 def listed(conf, name, columns):
-    """Places in the city's list, in metres from the middle of the city, and the rows they come from."""
-    data, (ox, oy), (x0, y0, x1, y1) = conf["open_data"], conf["origin"], conf["extent"]; ask = data["sets"][name]; ask = ask if isinstance(ask, dict) else {"id": ask}
-    r = requests.get(f"{data['portal']}/api/explore/v2.1/catalog/datasets/{ask['id']}/exports/json", params={"select": ",".join(["geo_point_2d", *columns]), **({"where": ask["where"]} if "where" in ask else {})}, timeout=300); r.raise_for_status()
-    rows = [q for q in r.json() if q["geo_point_2d"]]; x, y = Transformer.from_crs(4326, conf["crs"], always_xy=True).transform([q["geo_point_2d"]["lon"] for q in rows], [q["geo_point_2d"]["lat"] for q in rows])
-    x, y = np.array(x), np.array(y); inside = (x > x0) & (x < x1) & (y > y0) & (y < y1)
-    return np.column_stack([x - ox, y - oy])[inside], [q for q, i in zip(rows, inside) if i]
+    """Read fresh copies in source order, never the pipeline cache. Keep places and rows paired."""
+    ox, oy = conf["origin"]
+    x0, y0, x1, y1 = conf["extent"]
+    places, rows = [np.empty((0, 2))], []
+    with tempfile.TemporaryDirectory() as folder:
+        for i, source in enumerate(sources(conf)):
+            if name not in source.get("sets", {}): continue
+            kind = source.get("format", "opendatasoft")
+            if kind == "dnv-shp":
+                xy, records = district(conf, source["sets"][name], name, Path(folder, f"{i}.zip"))
+            elif kind == "opendatasoft":
+                xy, records = portal(conf, source, name, columns, Path(folder, f"{i}.json"))
+            else:
+                raise ValueError(f"Unsupported open data format {kind} for {name}")
+            x, y = xy.T
+            keep = (x > x0 - ox) & (x < x1 - ox) & (y > y0 - oy) & (y < y1 - oy)
+            # Vancouver has always counted trees with an unrecorded height. Other lists follow step 06.
+            if name == "trees" and (kind == "dnv-shp" or source.get("portal") != "https://opendata.vancouver.ca"):
+                keep &= np.array([bool(r.get("genus_name")) and (r.get("height_m") or 0) >= 1.5 for r in records], bool)
+            places.append(xy[keep])
+            rows.extend(r for r, ok in zip(records, keep) if ok)
+    return np.concatenate(places), rows
 
 
 def drawn(city):
@@ -59,13 +119,13 @@ def missing(places, there, rules=(), what="tree"):
     return int(gone.sum()), sorted(squares, key=lambda s: -s[1])
 
 
-def columns(conf, name): return ["height_m", "genus_name"] if name == "trees" and conf["open_data"]["portal"] == "https://opendata.vancouver.ca" else []
+def columns(conf, name): return ["height_m", "genus_name"] if name == "trees" else []
 def standing(rows): return np.array([(q.get("height_m") is None or q["height_m"] >= 1.5) and q.get("genus_name") not in ("STUMP", "PLANTING") for q in rows], bool)      # a stump or an empty planting place is no tree
 def lamps(things): return things[np.isin(things[:, 2].astype(int) & ~64, LAMPS), :2]
 
 
 def main():
-    city = next((a for a in sys.argv[1:] if not a.startswith("-")), "vancouver"); conf = json.loads((ROOT / f"cities/{city}/city.json").read_text()); sets = conf.get("open_data", {}).get("sets", {}); bad = False
+    city = next((a for a in sys.argv[1:] if not a.startswith("-")), "vancouver"); conf = json.loads((ROOT / f"cities/{city}/city.json").read_text()); sets = {key for source in sources(conf) for key in source.get("sets", {})}; bad = False
     file = ROOT / f"cities/{city}/exceptions.json"; rules = json.loads(file.read_text())["list"] if file.exists() else []; trees, things = drawn(city)
     for name, what in (("trees", "tree"), ("lamps", "lamp")):
         if name not in sets: print(f"{city} names no official list of {name}. Is there one? Then it belongs in city.json, and in the game"); continue
