@@ -98,18 +98,31 @@ def attributes(dbf, encoding, wanted):
         else: yield {k: row[col].strip(b" \0").decode(encoding) or None for k, col in fields.items()}
 
 
+TALLEST = 75      # m. One hornbeam of the District's list is 615 m high, and its tallest other tree 30
+SPELLED = {"SYTRAX": "STYRAX", "GINKO": "GINKGO", "GINGKO": "GINKGO", "CERICIDIPHYLLUM": "CERCIDIPHYLLUM", "CERCIDOPHYLLUM": "CERCIDIPHYLLUM", "CERCIDPHYLLUM": "CERCIDIPHYLLUM",
+           "PSUEDOTSUGA": "PSEUDOTSUGA", "LIQIDAMBAR": "LIQUIDAMBAR", "ILLEX": "ILEX", "DOGWOOD": "CORNUS"}      # as the District's list has them: a misspelled genus would lose its shape and its seasons
+
+
+def cultivar(species):
+    """The District writes the cultivar behind the species: "rubrum 'Armstrong'", "Robur fastigiata"."""
+    s = re.sub(r"^x\s+", "", species or "", flags=re.I)
+    if quoted := re.search(r"[\"'](.+)[\"']$", s): return quoted[1]
+    return s.split(None, 1)[1] if " " in s else None
+
+
 def tree_fields(row):
     removed = (row.get("REMOVED") or "").upper()
-    if removed in ("Y", "YES", "T", "TRUE", "1") or re.fullmatch(r"[12][0-9]{7}", removed): return None
-    if removed not in ("", "N", "NO", "F", "FALSE", "0", "00000000", "?"):
+    if removed in ("Y", "F"): return None                 # F: the tree failed
+    if removed not in ("", "N"):
         raise ValueError(f"Unknown REMOVED value {removed!r}")
 
     def measure(key):
         value = row.get(key)
         return float(value) if value and value.strip("*") else None
 
-    return dict(genus_name=(row.get("GENUS") or "").upper() or None, species_name=row.get("SPECIES"),
-                cultivar_name=None, diameter_cm=measure("DBH_CM"), height_m=measure("HEIGHT_M"))
+    genus = (row.get("GENUS") or "").upper() or None; tall = measure("HEIGHT_M")
+    return dict(genus_name=SPELLED.get(genus, genus), species_name=row.get("SPECIES"), cultivar_name=cultivar(row.get("SPECIES")),
+                diameter_cm=measure("DBH_CM"), height_m=tall if tall is None or tall <= TALLEST else None)
 
 
 def district_rows(f, name):

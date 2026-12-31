@@ -134,12 +134,12 @@ Each District ZIP holds one point shapefile with matching `.dbf` and `.prj` file
 
 | District tree field | Pipeline field |
 |---|---|
-| GENUS | `genus_name`, upper case |
+| GENUS | `genus_name`, upper case, with the misspellings of the list put right (`SPELLED`) |
 | SPECIES | `species_name` |
 | DBH_CM | `diameter_cm` |
-| HEIGHT_M | `height_m` |
-| No matching field | `cultivar_name` stays empty (`None`) |
+| HEIGHT_M | `height_m`, empty above 75 m: one tree is listed with 615 m |
+| SPECIES, what is quoted or stands behind the first word | `cultivar_name` |
 
-Missing values stay empty. `COMMONNAME` supplies neither genus nor cultivar. The reader skips trees marked removed (`Y`, `Yes`, `T`, `True`, `1` or an eight-digit removal date). A blank, `?`, `00000000` or a negative flag leaves the row in the list. Unrecognised flags stop the build. Check these conventions against the first real download.
+Missing values stay empty. `COMMONNAME` supplies neither genus nor cultivar. `REMOVED` is `N`, `Y`, `F` (the tree failed) or blank in the list of 2026-12-31: `Y` and `F` are left out, and any other value stops the build. A tree without a genus or a height isn't used by step 06, and the laser scan shows it instead. The positions are in the older NAD83, up to 1.3 m beside the scan's NAD83(CSRS), so the conversion through `.prj` matters: after it, 1,678 building outlines of the District fit the scan of 2022 within about 0.4 m.
 
 The lamp steps read only `g`. They have no matching fields for `POLE_HEIGH`, `POLE_TYPE` or `POLE_ARM`. Those values stay in the archive. The separate check in `tools/check_lists.py` still compares only the original portal.

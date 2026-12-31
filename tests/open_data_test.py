@@ -82,7 +82,7 @@ class Lists(unittest.TestCase):
         fields = ["COMMONNAME", "GENUS", "SPECIES", "DBH_CM", "HEIGHT_M", "REMOVED"]
         xy = (491201, 5459102)
         archive(path, [xy, None, xy, xy, (491300, 5459100)], fields,
-                [None, dict(GENUS="Null"), dict(REMOVED="Yes"),
+                [None, dict(GENUS="Null"), dict(REMOVED="Y"),
                  dict(GENUS="Acer", SPECIES="rubrum", DBH_CM=23.5, HEIGHT_M=8, REMOVED="N"),
                  dict(COMMONNAME="Maple")])
         rows = data.city_layer("trees", inside=False)
@@ -91,6 +91,17 @@ class Lists(unittest.TestCase):
                                 dict(g=Point(100, 0), genus_name=None, species_name=None, cultivar_name=None,
                                      diameter_cm=None, height_m=None)])
         self.assertEqual(data.city_layer("trees"), rows[:2])
+
+    def test_what_the_real_list_holds(self):
+        row = lambda **k: data.tree_fields(dict(GENUS="Acer", REMOVED="N", **k))
+        self.assertIsNone(data.tree_fields(dict(GENUS="Acer", REMOVED="F")))      # "Tree Failure"
+        self.assertIsNotNone(data.tree_fields(dict(GENUS="Acer")))
+        self.assertIsNone(row(HEIGHT_M="615")["height_m"])
+        self.assertEqual(row(HEIGHT_M="30")["height_m"], 30)
+        self.assertEqual(data.tree_fields(dict(GENUS="Psuedotsuga"))["genus_name"], "PSEUDOTSUGA")
+        for species, kind in (("rubrum 'Armstrong Gold'", "Armstrong Gold"), ("Robur fastigiata", "fastigiata"), ("x yeodensis 'Akebono'", "Akebono"),
+                              ("\"Eddie's White Wonder\"", "Eddie's White Wonder"), ("x grandiflora", None), ("rubra", None), (None, None)):
+            self.assertEqual(data.cultivar(species), kind)
 
     def test_lamps_use_projection_and_keep_portal_attributes(self):
         first = self.portal(self.folder, "geom", "lamp")
