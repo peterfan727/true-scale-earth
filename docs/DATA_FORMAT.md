@@ -106,3 +106,40 @@ Paths with a height of their own are in `terrain.bin`: `wayn` points in each pat
 - `cities/<city>/festive/<season>.json`: lights that go up for a season such as Christmas, one file for each: its days, street trees with lights, strings of lights, one tall decorated tree, some homes and balconies, and the colours. Each part has a `source` or a `guess`. [HOLIDAYS.md](HOLIDAYS.md) explains the fields and shows how to add one. A city without this folder has none.
 - `tools/classes.json`: the normal size of every kind of object.
 - `cities/<city>/exceptions.json`: real things outside a normal size (`size`) or more than 2 m from the laser scan (`scan`).
+
+## Street trees and lamps from more than one source
+
+In the input file `cities/<city>/city.json`, keep the original `open_data.portal`, `licence` and `sets`. Add this member inside `open_data` alongside `sets` to include the District of North Vancouver when the map reaches it.
+
+```json
+{
+  "sources": {
+    "dnv": {
+      "format": "dnv-shp",
+      "licence": "Open Government Licence - North Vancouver",
+      "sets": {
+        "trees": "https://geoweb.dnv.org/Products/Data/SHP/EnvStreetTree_shp.zip",
+        "lamps": "https://geoweb.dnv.org/Products/Data/SHP/LgtStreetLightPoles_shp.zip"
+      }
+    }
+  }
+}
+```
+
+Each key under `sources` names a separate cache folder. Use lower-case letters, digits, underscores or hyphens. Another Opendatasoft portal can use the original `portal`, `licence` and `sets` fields under its own key. Run `python pipeline/open_data.py` with the city selected. The original files stay in `.cache/<city>/open/`. The example adds `dnv/trees.zip` and `dnv/lamps.zip` there, each with a JSON record of its address, licence and download date. Use a new key when changing the source of a cached list.
+
+`city_layer` reads the original list first, then each matching source in file order. It keeps overlapping rows. A missing or empty file stops the build. A layer no source names gives an empty list. By default only centres strictly inside the city extent count. Pass `inside=False` to include the rest.
+
+Each District ZIP holds one point shapefile with matching `.dbf` and `.prj` files. The reader uses the projection in `.prj`, converts to the city's `crs` and subtracts `origin` to give `g` in local metres. It reads text using `.cpg` when present and assumes Windows-1252 otherwise. Null shapes and deleted records are skipped together with their matching rows.
+
+| District tree field | Pipeline field |
+|---|---|
+| GENUS | `genus_name`, upper case |
+| SPECIES | `species_name` |
+| DBH_CM | `diameter_cm` |
+| HEIGHT_M | `height_m` |
+| No matching field | `cultivar_name` stays empty (`None`) |
+
+Missing values stay empty. `COMMONNAME` supplies neither genus nor cultivar. The reader skips trees marked removed (`Y`, `Yes`, `T`, `True`, `1` or an eight-digit removal date). A blank, `?`, `00000000` or a negative flag leaves the row in the list. Unrecognised flags stop the build. Check these conventions against the first real download.
+
+The lamp steps read only `g`. They have no matching fields for `POLE_HEIGH`, `POLE_TYPE` or `POLE_ARM`. Those values stay in the archive. The separate check in `tools/check_lists.py` still compares only the original portal.
