@@ -410,7 +410,7 @@ def course(net, w):
 
 def main():
     above_sea.main(); ponds.finish(); stoplines.main(); conf = json.loads(FILE.read_text()) if FILE.exists() else {}
-    if not conf: print("no walks.json: this city has no trails"); return
+    if not conf: print("no walks.json: this city has no trails, only banks beside its water:", tidy([], [], json.loads((OUT / "city.json").read_text()).get("lakes", []))); return
     seg, land = layer("segment"), layer("land"); cut, rows = trails(seg, land, conf["trails"]); box = shapely.box(X0 - OX, Y0 - OY, X1 - OX, Y1 - OY); cut = [r for r in cut if box.contains(LineString(r["p"]))]; net = Net(seg); walks, lines = [], {}
     for w in conf["walks"]:
         p = course(net, w); l = LineString(p); lines[w["id"]] = l; km = l.length / 1000

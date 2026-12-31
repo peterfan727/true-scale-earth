@@ -67,6 +67,7 @@ def main(look=False):
         if d_["fore"].size: shore |= (np.cumsum(d_["fore"].reshape(T + 1, T + 1).astype(np.int32), 1) & 65535)[:T, :T] > 0       # its own heights by the metre: a slope down into the water
         b, a = np.nonzero(shore); a, b = (a + x0) // 4, (b + y0) // 4; ok = (a >= 0) & (b >= 0) & (a < w) & (b < h); sand[b[ok], a[ok]] = True
         firm = ndi.binary_opening(np.pad(c != 255, WIDE, mode="edge"), np.ones((WIDE, WIDE)))[WIDE:-WIDE, WIDE:-WIDE]; b, a = np.nonzero(firm & ~np.isin(c, SAND)); X.append(a + x0 + .5); Y.append(b + y0 + .5)
+    if not X: return      # a map without a shore
     x, y = np.concatenate(X), np.concatenate(Y); sand = ndi.binary_dilation(sand, np.ones((3, 3)), iterations=-(-KEEP // 4)); new, low = lift(q, x, y, sea, sand); left = lift(new, x, y, sea, sand)[1]
     if look:
         on = np.argwhere(new != q); l, k = ndi.label(ndi.binary_dilation(new != q, iterations=3))

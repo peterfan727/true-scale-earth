@@ -95,6 +95,16 @@
      ]
     },
     {
+     "id": "capilano",
+     "name": "Capilano",
+     "state": "facts",
+     "order": 2,
+     "note": "Collect facts and build parts on your own computer. It touches the north edge of the map.",
+     "border": [
+      [-123.12664,49.33046],[-123.09911,49.33049],[-123.09915,49.34848],[-123.12668,49.34845]
+     ]
+    },
+    {
      "id": "ubc",
      "name": "University of British Columbia",
      "state": "later",

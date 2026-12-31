@@ -1,0 +1,23 @@
+{
+  "city": "vancouver",
+  "name": "Capilano",
+  "start": [
+    -123.1123,
+    49.3405
+  ],
+  "scan_tiles": [
+    "bc_092g035_1_4_1_xyes_8_utm10_2018.copc.laz",
+    "bc_092g035_1_4_2_xyes_8_utm10_2018.copc.laz",
+    "bc_092g035_1_4_3_xyes_8_utm10_2018.copc.laz",
+    "bc_092g035_1_4_4_xyes_8_utm10_2018.copc.laz",
+    "bc_092g035_2_3_1_xyes_8_utm10_2018.copc.laz",
+    "bc_092g035_2_3_3_xyes_8_utm10_2018.copc.laz",
+    "bc_092g035_3_2_1_xyes_8_utm10_2018.copc.laz",
+    "bc_092g035_3_2_2_xyes_8_utm10_20170713.copc.laz",
+    "bc_092g035_4_1_1_xyes_8_utm10_20170713.copc.laz"
+  ],
+  "budget": {
+    "downloadMB": 4,
+    "models": 8
+  }
+}

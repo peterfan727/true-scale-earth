@@ -38,7 +38,8 @@ def main(folder):
     folder = Path(folder).resolve(); pack = json.loads((folder / "pack.json").read_text()); city = json.loads((ROOT / "cities" / pack["city"] / "city.json").read_text())
     name = f"area-{folder.name}"; out = ROOT / "cities" / name; (out / "models").mkdir(parents=True, exist_ok=True)
     lon, lat = zip(*border(pack["city"], folder.name)); x, y = Transformer.from_crs(4326, city["crs"], always_xy=True).transform(lon, lat)
-    extent = [int(min(x) - MARGIN) // 100 * 100, int(min(y) - MARGIN) // 100 * 100, -(-int(max(x) + MARGIN) // 100) * 100, -(-int(max(y) + MARGIN) // 100) * 100]
+    gx, gy = city.get("grid", city["extent"][:2]); down = lambda v, g: int((v - g) // 400 * 400 + g); up = lambda v, g: int(-((g - v) // 400) * 400 + g)      # the ground is kept in tiles of 400 m
+    extent = [down(min(x) - MARGIN, gx), down(min(y) - MARGIN, gy), up(max(x) + MARGIN, gx), up(max(y) + MARGIN, gy)]
     a, b = Transformer.from_crs(city["crs"], 4326, always_xy=True).transform([extent[0], extent[2]], [extent[1], extent[3]])
     city.update(id=name, name=pack["name"], extent=extent, bbox=[round(a[0] - .003, 4), round(b[0] - .002, 4), round(a[1] + .003, 4), round(b[1] + .002, 4)], lidar_tiles="lidar_tiles.txt")
     for k in ("route", "tallest"): city.pop(k, None)
