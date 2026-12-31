@@ -4,6 +4,8 @@
 
 `public/data/<city>/city.json` is ordinary JSON: origin, area, tile list (tiles are numbered from `grid`, so numbers can be negative), sources, place names and landmarks. The coordinate system is in `crs`. All positions are metres from `origin`: x east, y north, z up.
 
+`python tools/check_seam.py <city> <other-city> --inside 20 --write-points file.json` compares ground heights and street surfaces in shared map coordinates and returns 1 for height differences over 5 cm or road changes over 1 m² outside the 20 m edge strip.
+
 Every `.bin` file is gzip. The very last step, `python pipeline/24_squeeze.py`, packs all of them again: for every list it tries each form described here and keeps the smallest, then searches thoroughly for repeats. That makes them 17% smaller with the same content, so no other step has to care how its numbers pack best. Unpacked, a file holds:
 
 1. Four bytes: the length of the header, as a little-endian whole number.
