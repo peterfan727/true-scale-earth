@@ -656,6 +656,8 @@ if __name__ == "__main__":
     site = pick(use, ("construction", "brownfield")); site = site.difference(shapely.union_all([g for g in ALL(pick(use, ("park",))) if g.intersects(site) and g.contains(site.intersection(g.buffer(20)).buffer(-2))])); kept = site.intersection(buf(streets, 8.5)); lay["sidewalk"] = lay["sidewalk"].union(kept)
     own_track = common.built(); rails = [l for g in rails for l in lines(g.difference(own_track))]        # a model that lays its own ground there, such as a cutting, brings the track too
     lay["gravel"] = shapely.union_all([shapely.union_all([g.buffer(2.3) for g in rails]), pick(use, ("railway",)), site.difference(kept)])
+    # The map's own banks of stones beside a river are no asphalt, and neither is a pit
+    shingle = shapely.union_all([pick(land, ("shingle", "bare_rock", "scree")), pick(use, ("quarry",))]); lay["gravel"] = lay["gravel"].union(shingle)
     lay["grass_mapped"] = lay["grass"]
     resi = pick(use, ("residential",)).difference(core)
     lay["grass"] = lay["grass"].union(shapely.union_all([resi, wide([r for r in streets if r["cls"] == "residential"], 3.4).difference(core)]))
@@ -675,8 +677,12 @@ if __name__ == "__main__":
     dry = EXT.difference(wet)
     # What is too steep to be paved, and mapped as nothing, is planted. Where it is as steep as a wall, a footpath gives way too, but not a stair, nor the top of a quay, where the sea floor begins.
     # Where the scan has a sharp edge between two levels, the upper one ends at a wall instead.
+    # Among houses in a hilly suburb the scan's sharp edges are often a hedge, a shed or a tent: see terraces.standing()
+    homes = shapely.union_all([Polygon(q) for q in CFG.get("verges", [])]).difference(shapely.union_all([pick(use, ("retail", "commercial", "industrial", "parking")), pick(infra, ("parking", "bridge"))]))
     del dsm, ground      # a gigabyte that nothing below needs
     g1 = np.load(CACHE / "ground.npy", mmap_mode="r")
+    # The map draws a bank of stones up to the foot of the cliff and a little way on to it. Loose stones don't lie that steep.
+    if not shingle.is_empty: sheer = banks.steep(g1, X0 - OX, Y0 - OY, burn([shingle.difference(wet)], 1.0) > 0, banks.LOOSE); print("stones too steep to lie there", round(shingle.intersection(sheer).area), "m2"); lay["gravel"] = lay["gravel"].difference(sheer.intersection(shingle)); lay["forest"] = lay["forest"].union(sheer.intersection(shingle))
     # Outside the dense city, what is left between the buildings is old asphalt, not the pale slabs of a plaza: car parks, lots of shops, yards of works and terminals. Heaps in such a yard are bare, other slopes are planted. A strip beside the streets stays, so that they keep their kerbs.
     yards_ = Polygon()
     if CFG.get("yards"):
@@ -695,7 +701,7 @@ if __name__ == "__main__":
     retained = [l for r in infra if r["class"] == "retaining_wall" for l in lines(r["geometry"]) if EXT.covers(l) and l.dwithin(sea, terraces.DEPTH)]
     step, high, cut = terraces.build(np.asarray(g1, np.float32), np.load(CACHE / "dsm_raw.npy", mmap_mode="r"), (burn([ways_, wet_, lay["sand"], hole_], 1.0) > 0) | ndi.binary_dilation(bluffs.cells(), iterations=3), burn(polys(bld), 1.0) > 0, [g for g in (r["g"].difference(mouths) for r in alleys + paths + bikes) if not g.is_empty] + stairs,
                                       shapely.union_all([shapely.make_valid(q) for q in (ways_.buffer(.1), wet_, hole_.buffer(1), road_deck.buffer(.5), rail_deck.buffer(.5), own_area)], grid_size=.01), lambda low: common.drawn(heights=coarse(low)), through, burn(polys(wet), 1.0) > 0,
-                                      [shapely.Point(p) for r in seg if r["subtype"] == "road" for k, g in split(r) if k == "tunnel" for q in shapely.get_parts(g) if q.geom_type == "LineString" for p in (q.coords[0], q.coords[-1])], decks=road_deck, floor=floor_, flights=broad, mapped=retained, cycleways=[r["g"] for r in bikes])
+                                      [shapely.Point(p) for r in seg if r["subtype"] == "road" for k, g in split(r) if k == "tunnel" for q in shapely.get_parts(g) if q.geom_type == "LineString" for p in (q.coords[0], q.coords[-1])], decks=road_deck, floor=floor_, flights=broad, mapped=retained, cycleways=[r["g"] for r in bikes], homes=homes)
     next_ = deck[tuple(ndi.distance_transform_edt(~over_, return_distances=False, return_indices=True))] if over_.any() else deck      # the height of the deck next to each place
     on_ = np.isfinite(high) & ~over_ & (~(burn([road_deck.buffer(1), rail_deck.buffer(1)], 1.0) > 0) | (np.abs(high - next_) < spans.SEAM) & ~(burn([rail_deck.buffer(1)], 1.0) > 0)); del over_, next_; raised = lambda: np.where(on_, np.round((high + .13) * 50) / 50, deck).astype(np.float32); deck = raised()      # everything beside a roadway lies a curb above the land, lanes too
     # The land that drops away behind a terrace pulled the street and the sidewalk beside it down with it, by up to 1.6 m. Ground that a model lays needs no height here: an underpass

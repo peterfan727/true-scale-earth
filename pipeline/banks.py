@@ -6,6 +6,7 @@ from shapely.geometry import LineString, Polygon
 from skimage.measure import find_contours
 
 STEEP = .3          # rise per metre: more than any ramp, sidewalk or parking lot has
+LOOSE = .6         # on a bank of loose stones: they come to rest at about 35 degrees
 LEAN = .17         # beside a walk on a quay, which is flat, even this is a bank: slabs that lean there look like a fault
 PLAZA = .33        # and no plaza is laid like this
 WALK = .4          # no sidewalk of a street climbs like this, except by a stair

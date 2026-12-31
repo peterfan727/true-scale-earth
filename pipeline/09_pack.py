@@ -255,7 +255,10 @@ if __name__ == "__main__":
     driven = shapely.union_all([p for p in shapely.get_parts(spans.difference(shapely.union_all([g for _, g in G["on_deck"]]))) if p.geom_type == "Polygon" and p.area > .01])      # tracks and sidewalks on a bridge have surfaces of their own
     rails = by_tile(G["rails"])
     def edges(poly): return [l for p in shapely.get_parts(poly) if p.geom_type == "Polygon" and not p.is_empty for l in [shapely.LineString(p.exterior.coords)] + [shapely.LineString(h.coords) for h in p.interiors]]
-    green = shapely.union_all([shapely.make_valid(r["geometry"]) for r in layer("land_use") if r["class"] == "park" and r["geometry"].geom_type.endswith("Polygon")]); shapely.prepare(green)
+    green = shapely.union_all([shapely.make_valid(r["geometry"]) for r in layer("land_use") if r["class"] == "park" and r["geometry"].geom_type.endswith("Polygon")])
+    # a garden in a suburb is like a park: nobody pours a parapet of concrete round a lawn on a hillside
+    if CFG.get("verges"): paved_ = shapely.union_all([G["final"][k] for k in ("road", "alley", "plaza", "paved", "sidewalk")]).buffer(3); green = green.union(shapely.union_all([shapely.Polygon(q) for q in CFG["verges"]]).difference(paved_))
+    shapely.prepare(green)
     # a wall in a park is of stone, and where only lawn or shrubs lie on top of it, it ends there: a parapet belongs beside a walk,
     # not as a loose piece of a few metres in the lawn where a wall only touches one
     trod = shapely.union_all([G["final"][k].intersection(green) for k in ("path", "bike", "plaza", "paved", "sidewalk", "road")]).buffer(2.2); step_edge, step_kind = [], []

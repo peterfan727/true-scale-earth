@@ -22,6 +22,7 @@ LOW = .6            # metres: a step that is nowhere higher has no wall and no p
 YARD = 12.          # m2 of floor behind a wall that lies at the lower level, from which on it is a yard
 SCRAP = 100                                    # m2 below which a terrace beside a bridge is none
 LEAF = .35          # share of such echoes from which on it is a plant
+STANDS = 1.3        # metres: a level that lies higher than this above the bare ground of the scan is no ground
 GAP = 6.            # metres that may be missing between two walls, or between a wall and a house: the scan is confused at corners and stairs
 
 
@@ -44,6 +45,17 @@ def hedge(p, leaves, x0, y0):
     """Whether what stands along the upper side of an edge is mostly leaves. Trees at the foot of a real wall don't count."""
     d = np.gradient(p, axis=0); d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; q = np.concatenate([p + np.column_stack([-d[:, 1], d[:, 0]]) * m for m in (1.5, 2.5, 3.5)]) - (x0, y0)      # to the left lies the upper side
     j, i = (np.clip(q[:, k].astype(int), 0, n - 1) for k, n in ((1, leaves.shape[0]), (0, leaves.shape[1]))); return bool(leaves[j, i].mean() > .5)
+
+
+def standing(r, homes, bare, x0, y0):
+    """Is the upper level no ground, but something that stands on it? bare: the scan's bare earth, twice per metre. Only within `homes`:
+    a parking deck in the dense city stands above the bare earth too, and is a terrace all the same."""
+    p = np.asarray(r["p"]); mid = p[len(p) // 2]
+    if not homes.contains(shapely.Point(mid)): return False
+    d = np.gradient(p, axis=0); d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; over = []
+    for k in (2, 4):                                        # the upper side is on the left
+        q = p + np.c_[-d[:, 1], d[:, 0]] * k; j, i = (np.clip((q[:, n] - o) * 2, 0, bare.shape[1 - n] - 1).astype(int) for n, o in ((1, y0), (0, x0))); over.append(r["up"] - np.asarray(bare[j, i]))
+    return bool(np.nanmedian(np.minimum(*over)) > STANDS)
 
 
 def runs(m, x0, y0):
@@ -132,7 +144,7 @@ def retained(lines, tree, scan, x0, y0):
     return out
 
 
-def build(v, scan, keep, solid, ways, taken, drawn, through, wet, mouths=(), decks=None, floor=None, flights=(), mapped=(), cycleways=()):
+def build(v, scan, keep, solid, ways, taken, drawn, through, wet, mouths=(), decks=None, floor=None, flights=(), mapped=(), cycleways=(), homes=Polygon()):
     """-> the terraces as one area, their height, and the ground without the slopes that they replace, both on the grid of 1 m.
     `taken`: what a terrace leaves alone (roadways, water, bridges, the ground of models). `drawn(low)`: the ground
     as the game draws it, with these heights instead of `v`. `through`: the ways that people follow. Each has to get on to a terrace without a
@@ -160,6 +172,7 @@ def build(v, scan, keep, solid, ways, taken, drawn, through, wet, mouths=(), dec
         if n not in drop: drop |= {int(k) for k in tree.query(l, "dwithin", 2) if k > n and each[k].intersection(l.buffer(2)).length > .3 * each[k].length}
     walls = [r for n, r in enumerate(walls) if n not in drop]; print("one line each", len(walls), round(sum(shapely.length(each))), "m", flush=True)
     leaves = leafy(v.shape); n = len(walls); walls = [r for r in walls if not hedge(r["p"], leaves, x0, y0)]; print("hedges that looked like a wall:", n - len(walls), flush=True)
+    n = len(walls); walls = [r for r in walls if not standing(r, homes, np.load(CACHE / "dtm.npy", mmap_mode="r"), x0, y0)] if not homes.is_empty else walls; print("hedges, sheds and trees among houses that looked like a wall:", n - len(walls), flush=True)
     n = len(walls); walls = join(walls, list(mouths)); print("walls that go on above a road into a tunnel:", n - len(walls), [tuple(int(c) for c in shapely.get_coordinates(q.centroid)[0]) for r in walls for q in r.get("portals", [])], flush=True)
     shown_, tree = drawn(v), shapely.STRtree(through); sag = sagging(shown_, top)
     model = built(); shapely.prepare(model); solid = ndi.binary_dilation(solid)
