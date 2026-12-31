@@ -142,4 +142,4 @@ Each District ZIP holds one point shapefile with matching `.dbf` and `.prj` file
 
 Missing values stay empty. `COMMONNAME` supplies neither genus nor cultivar. `REMOVED` is `N`, `Y`, `F` (the tree failed) or blank in the list of 2026-12-31: `Y` and `F` are left out, and any other value stops the build. A tree without a genus or a height isn't used by step 06, and the laser scan shows it instead. The positions are in the older NAD83, up to 1.3 m beside the scan's NAD83(CSRS), so the conversion through `.prj` matters: after it, 1,678 building outlines of the District fit the scan of 2022 within about 0.4 m.
 
-The lamp steps read only `g`. They have no matching fields for `POLE_HEIGH`, `POLE_TYPE` or `POLE_ARM`. Those values stay in the archive. The separate check in `tools/check_lists.py` still compares only the original portal.
+The lamp steps read only `g`. They have no matching fields for `POLE_HEIGH`, `POLE_TYPE` or `POLE_ARM`. Those values stay in the archive. `tools/check_lists.py` downloads fresh copies of the tree and lamp lists from every named source into a temporary folder and checks the game against the combined lists.
