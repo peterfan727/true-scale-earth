@@ -102,15 +102,16 @@ def pools(p, e):
     return [(g, z, creek) for g, z in out]
 
 
-def river(p, e, course):
+def river(p, e, course, land):
     """A long river has no one direction in which it falls, so its water is followed along the `course` on the map -> as pools() does, or None where p is no such river.
-    Under trees and bridges the scan is too high. Water never rises downstream, so the heights are smoothed to a stretch that only falls."""
+    Under trees and bridges the scan is too high, but water never stands above its own banks, so the lowest of these counts there. And water never rises downstream, so the heights are smoothed to a stretch that only falls."""
     inner = shapely.line_merge(course.intersection(p)) if course is not None else LineString(); inner = max(shapely.get_parts(inner), key=lambda l: l.length, default=inner)
     if inner.geom_type != "LineString" or inner.length < LONG or inner.length ** 2 < 6 * p.area: return None
     inside = p.buffer(-.8); e = e[shapely.contains_xy(inside, e[:, 0], e[:, 1])] if len(e) and not inside.is_empty else e[:0]
-    s = shapely.line_locate_point(inner, shapely.points(e[:, :2])); b = (s / BIN).astype(int); at = [k for k in range(int(inner.length / BIN) + 1) if (b == k).sum() > 5]
-    if len(at) < 3: return None
-    h = np.array([np.percentile(e[b == k, 2], 15) for k in at]); h = np.array([np.median(h[max(0, k - 2):k + 3]) for k in range(len(h))]); down = -1 if np.polyfit(at, h, 1)[0] < 0 else 1
+    s = shapely.line_locate_point(inner, shapely.points(e[:, :2])); b = (s / BIN).astype(int); q, z = rim(p, land); r = (shapely.line_locate_point(inner, shapely.points(q[:, :2])) / BIN).astype(int)
+    h = {k: min([float(np.percentile(v, share)) for v, share, few in ((e[b == k, 2], 15, 6), (z[r == k], 5, 3)) if len(v) >= few], default=None) for k in range(int(inner.length / BIN) + 1)}; at = [k for k, v in h.items() if v is not None]
+    if len(at) < 3 or not len(e): return None
+    h = np.array([h[k] for k in at]); h = np.array([np.median(h[max(0, k - 2):k + 3]) for k in range(len(h))]); down = -1 if np.polyfit(at, h, 1)[0] < 0 else 1
     runs = []                                              # neighbours that rise against the river share their mean height
     for z in h * down:
         runs.append([z, 1])
@@ -169,7 +170,7 @@ def lakes(outlines, land, raw=None, corner=(0, 0), sea=-99., green=(), courses=(
     land(x, y): the ground as the game draws it. green: [(number of the surface, where it lies)]. courses: the middle lines of rivers"""
     out = []; course = lambda p: max((c for c in courses if c.intersects(p)), key=lambda c: c.intersection(p).length, default=None)
     for p in outlines:
-        box = p.bounds; e = raw if callable(raw) else (lambda b: echoes(raw, b, corner)) if raw is not None else (lambda b: np.zeros((0, 3))); q, z = rim(p, land); mine = []; tide = np.percentile(z, 25) < sea + TIDE; parts = [(p, None)] if tide else river(p, s := e(box), course(p)) or pools(p, s)
+        box = p.bounds; e = raw if callable(raw) else (lambda b: echoes(raw, b, corner)) if raw is not None else (lambda b: np.zeros((0, 3))); q, z = rim(p, land); mine = []; tide = np.percentile(z, 25) < sea + TIDE; parts = [(p, None)] if tide else river(p, s := e(box), course(p), land) or pools(p, s)
         for g, seen, *creek in parts:
             q, z = rim(g, land); own = shapely.dwithin(shapely.points(q[:, :2]), p.exterior, .1); mine.append([g, height(seen, z[own] if own.any() else z, sea, any(creek))])
         if len(mine) > 1: mine = stairs(mine, [s for _, s, *_ in parts])
@@ -344,10 +345,23 @@ def finish():
     print(f"stone edges set where paths changed the land beside a pond: {long:.0f} m;", report(man["lakes"]))
 
 
+def whole(rows):
+    """The outlines of the water. Pieces of one river that lie side by side on the map become one: apart, a stone wall would stand between them in the water."""
+    out, flow = [r["geometry"] for r in rows if r.get("class") != "river"], [p for r in rows if r.get("class") == "river" for p in shapely.get_parts(shapely.make_valid(r["geometry"])) if p.geom_type == "Polygon"]
+    while flow:
+        p = flow.pop(); k = 0
+        while k < len(flow):
+            u = p.union(flow[k]) if p.dwithin(flow[k], .02) else None
+            if u is not None and u.geom_type == "Polygon" and len(u.interiors) <= len(p.interiors) + len(flow[k].interiors): p = u; flow.pop(k); k = 0      # an island between two stays land
+            else: k += 1
+        out.append(p)
+    return out
+
+
 def outlines(rows, sea, area, own=Polygon()):
     """The ponds and lakes of the map that lie in the city, without the sea. A river that runs on past the edge of the map ends there: left out, its bed would be a hole down to the sea. Finely drawn: the ground has a hole of the same shape, and the sea would show between the two.
     own: ground that landmark models lay. A pond that lies all on it is a fountain or a pool of the model, which has its own water."""
-    return [Polygon(p.simplify(FINE).exterior) for r in rows for p in shapely.get_parts(shapely.make_valid(r["geometry"]).difference(sea).intersection(area)) if p.geom_type == "Polygon" and p.area >= 60 and p.intersection(own).area < .98 * p.area]
+    return [Polygon(p.simplify(FINE).exterior) for g in whole(rows) for p in shapely.get_parts(shapely.make_valid(g).difference(sea).intersection(area)) if p.geom_type == "Polygon" and p.area >= 60 and p.intersection(own).area < .98 * p.area]
 
 
 def courses(rows):
@@ -373,6 +387,9 @@ def soften(rows, hard):
             if g.area > .9 * g.minimum_rotated_rectangle.area: out.append(g); continue
             n = shapely.make_valid(Polygon(curve(g.exterior, next_), [curve(h, next_) for h in g.interiors if h.length > 6])); out += [q for q in shapely.get_parts(n) if q.geom_type == "Polygon"]
         if out: r["geometry"] = shapely.union_all(out)
+    for i, r in enumerate(rows):                           # and what is left between two of them, a few centimetres wide, is water too
+        near = shapely.union_all([shapely.make_valid(rows[j]["geometry"]) for j in tree.query(mapped[i], "dwithin", .5) if j != i])
+        if not near.is_empty: g = shapely.make_valid(r["geometry"]); gap = g.buffer(.06, join_style="mitre").intersection(near.buffer(.06, join_style="mitre")).difference(near); r["geometry"] = shapely.union_all([g, *(q for q in shapely.get_parts(gap) if q.area > .001)])
     return round(long), before, after
 
 

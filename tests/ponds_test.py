@@ -43,6 +43,13 @@ for l in run:
 assert len(run) > 6 and abs(sum(Polygon(np.array(l["p"]).reshape(-1, 2)).area for l in run) - wind.area) < 5 and not any("edge" in l for l in run)
 # a river that runs on past the edge of the map ends there, and isn't left out
 [cut] = ponds.outlines([{"geometry": box(0, 0, 200, 12)}], Polygon(), box(-99, -99, 120, 99)); assert cut.bounds == (0, 0, 120, 12)
+# under a long wood the scan sees no water: there the low banks say where it stands, and the rest of the river isn't pulled off its height
+dark = lambda x, y: bed(x, y) + 9. * ((along(x, y) > 60) & (along(x, y) < 260)); run = ponds.lakes([wind], lambda x, y: bed(x, y) + .3, scan(dark, 1.), courses=[bend])
+for l in run:
+    q = Polygon(np.array(l["p"]).reshape(-1, 2)).representative_point(); assert abs(top(l) - float(bed(q.x, q.y))) < .6, (top(l), q)
+# two pieces of a river side by side are one water, without a wall between them. An island between two pieces stays land, and a pond beside the river its own
+piece = lambda g, c="river": {"geometry": g, "class": c}; every = box(-99, -99, 199, 99); a, b = box(0, 0, 100, 12), box(40, 12, 70, 20); [one] = ponds.outlines([piece(a), piece(b)], Polygon(), every); assert abs(one.area - 1440) < 1
+assert len(ponds.outlines([piece(a), piece(b, "pond")], Polygon(), every)) == 2 and len(ponds.outlines([piece(a), piece(box(30, 12, 80, 40).difference(box(40, 11, 70, 30)))], Polygon(), every)) == 2
 # where the scan saw a roof, or nothing at all, the water stays below the land. Where the tide runs in it stands at the sea
 [l] = ponds.lakes([box(0, 0, 30, 20)], flat(4), scan(flat(9))); assert abs(top(l) - 3.9) < .02 and "edge" not in l
 [l] = ponds.lakes([box(0, 0, 30, 20)], flat(4)); assert abs(top(l) - 3.9) < .02
@@ -69,4 +76,6 @@ print("ok")
 # a creek that the map cut into two pieces: no sliver of land where they meet
 line = [(20, 0), (24, 7), (21, 15), (26, 22), (22, 30)]; west, east = Polygon([(0, 0), *line, (0, 34)]), Polygon([(60, 3), *line[::-1][:-1], (20, 0)][:1] + line + [(58, 27)]); rows = [{"geometry": west}, {"geometry": east}]
 ponds.soften(rows, box(900, 900, 901, 901)); both = shapely.union_all([r["geometry"] for r in rows]); assert both.geom_type == "Polygon" and not both.interiors, f"{len(shapely.get_parts(both))} pieces, {len(getattr(both, 'interiors', []))} slivers of land in a creek"
+curl = [(40 + 9 * np.sin(y / 5), y) for y in np.arange(0, 61, 1.5)]; rows = [{"geometry": Polygon([(0, 0), *curl, (0, 60)])}, {"geometry": Polygon([(80, 9), *curl[2:-6], (85, 40)])}]; ponds.soften(rows, box(900, 900, 901, 901)); both = shapely.union_all([r["geometry"] for r in rows])
+assert both.buffer(.03, join_style="mitre").buffer(-.03, join_style="mitre").difference(both).area < .02, "a slit of land between two pieces is a wall in the water"
 print("pieces of a creek meet")
