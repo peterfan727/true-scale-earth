@@ -35,6 +35,14 @@ for l in r:
 # a wet meadow on a slope is not a chain of pools, but a long narrow creek is, and it needs no wall
 slope = lambda x, y: 5 + np.asarray(x) * .03; assert len(ponds.lakes([box(0, 0, 45, 40)], lambda x, y: slope(x, y) + .3, scan(slope, 1.))) == 1
 creek = ponds.lakes([box(0, 0, 120, 12)], lambda x, y: slope(x, y) + .1, scan(slope, 1.)); assert len(creek) > 3 and not any("edge" in l for l in creek)
+# a winding river falls along its course, whichever way that turns, and a tall wood over one stretch lifts none of its water
+bend = LineString([(0, 0), (150, 0), (150, 100), (0, 100)]); wind = bend.buffer(7, cap_style="flat"); along = lambda x, y: shapely.line_locate_point(bend, shapely.points(np.c_[np.ravel(x), np.ravel(y)])).reshape(np.shape(x)); bed = lambda x, y: 20 - along(x, y) * .02
+wood = lambda x, y: bed(x, y) + 9. * ((along(x, y) > 90) & (along(x, y) < 106)); run = ponds.lakes([wind], lambda x, y: bed(x, y) + 2, scan(wood, 1.), courses=[bend])
+for l in run:
+    q = Polygon(np.array(l["p"]).reshape(-1, 2)).representative_point(); assert abs(top(l) - float(bed(q.x, q.y))) < .9, (top(l), q)
+assert len(run) > 6 and abs(sum(Polygon(np.array(l["p"]).reshape(-1, 2)).area for l in run) - wind.area) < 5 and not any("edge" in l for l in run)
+# a river that runs on past the edge of the map ends there, and isn't left out
+[cut] = ponds.outlines([{"geometry": box(0, 0, 200, 12)}], Polygon(), box(-99, -99, 120, 99)); assert cut.bounds == (0, 0, 120, 12)
 # where the scan saw a roof, or nothing at all, the water stays below the land. Where the tide runs in it stands at the sea
 [l] = ponds.lakes([box(0, 0, 30, 20)], flat(4), scan(flat(9))); assert abs(top(l) - 3.9) < .02 and "edge" not in l
 [l] = ponds.lakes([box(0, 0, 30, 20)], flat(4)); assert abs(top(l) - 3.9) < .02

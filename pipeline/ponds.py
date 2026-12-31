@@ -12,6 +12,7 @@ import sys
 import numpy as np
 import shapely
 from shapely.geometry import LineString, Polygon
+from shapely.ops import split
 
 LIFT = .22                        # m, the game draws the water this much above `z` (src/world/water.js)
 FALL, STEP = .3, .25              # m: a pond that falls less is level; two pools differ by more than this
@@ -27,6 +28,7 @@ BESIDE = np.array([.4, .8, 1.4])  # m from the water at which the land is looked
 EVERY, TIMES, MOST = .75, 40, 2.5  # m between two points of a bank, how often each gives way to its neighbours, m it moves at most
 NEEDLE, ROUND = 60, .8            # degrees: a sharper tip than this becomes round, with a radius of so many metres
 BENT = 145                        # degrees: the same for a corner in a bank of earth
+LONG, BIN = 80, 8                 # m: a shorter course is no river; how long a piece of a river is measured at a time
 NEAR = .04                        # m, water this close below the top of the tiles' own wall needs an edge too
 
 
@@ -100,6 +102,34 @@ def pools(p, e):
     return [(g, z, creek) for g, z in out]
 
 
+def river(p, e, course):
+    """A long river has no one direction in which it falls, so its water is followed along the `course` on the map -> as pools() does, or None where p is no such river.
+    Under trees and bridges the scan is too high. Water never rises downstream, so the heights are smoothed to a stretch that only falls."""
+    inner = shapely.line_merge(course.intersection(p)) if course is not None else LineString(); inner = max(shapely.get_parts(inner), key=lambda l: l.length, default=inner)
+    if inner.geom_type != "LineString" or inner.length < LONG or inner.length ** 2 < 6 * p.area: return None
+    inside = p.buffer(-.8); e = e[shapely.contains_xy(inside, e[:, 0], e[:, 1])] if len(e) and not inside.is_empty else e[:0]
+    s = shapely.line_locate_point(inner, shapely.points(e[:, :2])); b = (s / BIN).astype(int); at = [k for k in range(int(inner.length / BIN) + 1) if (b == k).sum() > 5]
+    if len(at) < 3: return None
+    h = np.array([np.percentile(e[b == k, 2], 15) for k in at]); h = np.array([np.median(h[max(0, k - 2):k + 3]) for k in range(len(h))]); down = -1 if np.polyfit(at, h, 1)[0] < 0 else 1
+    runs = []                                              # neighbours that rise against the river share their mean height
+    for z in h * down:
+        runs.append([z, 1])
+        while len(runs) > 1 and runs[-2][0] > runs[-1][0]: (y, m), (z, n) = runs[-2:]; runs[-2:] = [[(y * m + z * n) / (m + n), m + n]]
+    h = down * np.repeat([z for z, _ in runs], [n for _, n in runs]); first = [0]
+    for k in range(1, len(h)):
+        if abs(h[k] - h[first[-1]]) >= 2 * STEP: first.append(k)
+    z = [float(np.median(h[a:b])) for a, b in zip(first, first[1:] + [len(h)])]; cuts = [at[k] * BIN for k in first[1:]]; parts = [p]
+    for c in cuts:                                         # straight across the river, and no farther than its other bank
+        (x0, y0), (x1, y1) = (inner.interpolate(c + d).coords[0] for d in (-3, 3)); m = np.array(inner.interpolate(c).coords[0]); n = np.array([y0 - y1, x1 - x0]) / max(np.hypot(x1 - x0, y1 - y0), 1e-9)
+        line = LineString([m - n * 200, m + n * 200]).intersection(p); line = min(shapely.get_parts(line), key=lambda l: l.distance(shapely.Point(m)), default=None)
+        if line is None or line.geom_type != "LineString" or line.length < .1: continue
+        (ax, ay), (bx, by) = line.coords[0], line.coords[-1]; t = np.array([bx - ax, by - ay]) / line.length * .01; line = LineString([(ax - t[0], ay - t[1]), (bx + t[0], by + t[1])])
+        parts = [g for q in parts for g in shapely.get_parts(split(q, line)) if g.geom_type == "Polygon"]
+    out = {}
+    for g in parts: out.setdefault(int(np.searchsorted(cuts, inner.project(g.representative_point()), "right")), []).append(g)
+    return [(g, z[k], True) for k, l in sorted(out.items()) for g in shapely.get_parts(shapely.union_all(l)) if g.area > .01]
+
+
 def sure(z, seen):
     """A level that enough of the echoes agree on, or None: under trees and between reeds the scan does not see the water."""
     return z if (np.abs(seen - z) < .12).mean() > .4 else None
@@ -132,14 +162,14 @@ def height(seen, land, sea=-99., creek=False):
     return float(max(seen, min(shore, seen + .3)))
 
 
-def lakes(outlines, land, raw=None, corner=(0, 0), sea=-99., green=()):
+def lakes(outlines, land, raw=None, corner=(0, 0), sea=-99., green=(), courses=()):
     """[outline] -> the `lakes` of city.json: one entry per pool, z and p as ever. `edge` where stone has to hold the water in: [height of its top, x, y,
     x, y, ...] per piece, the water on its left. `fall` where the water runs over into the next pool: [height of the water there, x, y, ...], this pool on
     its left. `bank` where the land runs down into the water as earth: [what grows there, first corner, last corner, ...], counted along p.
-    land(x, y): the ground as the game draws it. green: [(number of the surface, where it lies)]"""
-    out = []
+    land(x, y): the ground as the game draws it. green: [(number of the surface, where it lies)]. courses: the middle lines of rivers"""
+    out = []; course = lambda p: max((c for c in courses if c.intersects(p)), key=lambda c: c.intersection(p).length, default=None)
     for p in outlines:
-        box = p.bounds; e = raw if callable(raw) else (lambda b: echoes(raw, b, corner)) if raw is not None else (lambda b: np.zeros((0, 3))); q, z = rim(p, land); mine = []; tide = np.percentile(z, 25) < sea + TIDE; parts = [(p, None)] if tide else pools(p, e(box))
+        box = p.bounds; e = raw if callable(raw) else (lambda b: echoes(raw, b, corner)) if raw is not None else (lambda b: np.zeros((0, 3))); q, z = rim(p, land); mine = []; tide = np.percentile(z, 25) < sea + TIDE; parts = [(p, None)] if tide else river(p, s := e(box), course(p)) or pools(p, s)
         for g, seen, *creek in parts:
             q, z = rim(g, land); own = shapely.dwithin(shapely.points(q[:, :2]), p.exterior, .1); mine.append([g, height(seen, z[own] if own.any() else z, sea, any(creek))])
         if len(mine) > 1: mine = stairs(mine, [s for _, s, *_ in parts])
@@ -315,9 +345,14 @@ def finish():
 
 
 def outlines(rows, sea, area, own=Polygon()):
-    """The ponds and lakes of the map that lie in the city, without the sea. Finely drawn: the ground has a hole of the same shape, and the sea would show between the two.
+    """The ponds and lakes of the map that lie in the city, without the sea. A river that runs on past the edge of the map ends there: left out, its bed would be a hole down to the sea. Finely drawn: the ground has a hole of the same shape, and the sea would show between the two.
     own: ground that landmark models lay. A pond that lies all on it is a fountain or a pool of the model, which has its own water."""
-    return [Polygon(p.simplify(FINE).exterior) for r in rows for p in shapely.get_parts(shapely.make_valid(r["geometry"]).difference(sea)) if p.geom_type == "Polygon" and p.area >= 60 and p.within(area) and p.intersection(own).area < .98 * p.area]
+    return [Polygon(p.simplify(FINE).exterior) for r in rows for p in shapely.get_parts(shapely.make_valid(r["geometry"]).difference(sea).intersection(area)) if p.geom_type == "Polygon" and p.area >= 60 and p.intersection(own).area < .98 * p.area]
+
+
+def courses(rows):
+    """The middle lines of the rivers and creeks on the map"""
+    return [l for r in rows if r["class"] in ("river", "stream") for l in shapely.get_parts(r["geometry"]) if l.geom_type == "LineString"]
 
 
 def soften(rows, hard):
@@ -352,9 +387,9 @@ def green(final): return [(2, final["grass"]), (9, final["forest"])]
 
 def main():
     import pickle
-    from common import CACHE, OUT, OX, OY, X0, X1, Y0, Y1, built, drawn
+    from common import CACHE, OUT, OX, OY, X0, X1, Y0, Y1, built, drawn, layer
     f = OUT / "city.json"; man = json.loads(f.read_text()); G = pickle.load(open(CACHE / "ground.pkl", "rb")); o = (X0 - OX, Y0 - OY)
-    man["lakes"] = lakes(outlines(G["lakes"], G["sea"], shapely.box(*o, X1 - OX, Y1 - OY), built()), grid(drawn(0, 1, name="ground4_low.npy"), *o), np.load(CACHE / "dsm_raw.npy", mmap_mode="r"), o, man["seaLevel"], green(G["final"])); f.write_text(json.dumps(man, separators=(",", ":"), ensure_ascii=False)); print(report(man["lakes"]))
+    man["lakes"] = lakes(outlines(G["lakes"], G["sea"], shapely.box(*o, X1 - OX, Y1 - OY), built()), grid(drawn(0, 1, name="ground4_low.npy"), *o), np.load(CACHE / "dsm_raw.npy", mmap_mode="r"), o, man["seaLevel"], green(G["final"]), courses(layer("water"))); f.write_text(json.dumps(man, separators=(",", ":"), ensure_ascii=False)); print(report(man["lakes"]))
 
 
 def grid(z, x0, y0):
