@@ -186,7 +186,7 @@ def height(seen, land, sea=-99., creek=False):
 def lakes(outlines, land, raw=None, corner=(0, 0), sea=-99., green=(), courses=(), area=None):
     """[outline] -> the `lakes` of city.json: one entry per pool, z and p as ever. `edge` where stone has to hold the water in: [height of its top, x, y,
     x, y, ...] per piece, the water on its left. `fall` where the water runs over into the next pool: [height of the water there, x, y, ...], this pool on
-    its left. `bank` where the land runs down into the water as earth: [what grows there, first corner, last corner, ...], counted along p.
+    its left. `swift`: a river, whose falls are rapids without a stone beside them. `bank` where the land runs down into the water as earth: [what grows there, first corner, last corner, ...], counted along p.
     land(x, y): the ground as the game draws it. green: [(number of the surface, where it lies)]. courses: the middle lines of rivers. area: the map. Where
     it cuts a river off is no bank: the land is not looked at there, since past the edge of the map it is the bed of the river itself"""
     out = []
@@ -196,11 +196,12 @@ def lakes(outlines, land, raw=None, corner=(0, 0), sea=-99., green=(), courses=(
         box = p.bounds; e = raw if callable(raw) else (lambda b: echoes(raw, b, corner)) if raw is not None else (lambda b: np.zeros((0, 3))); q, z = shore(p); mine = []; tide = np.percentile(z, 25) < sea + TIDE; parts = [(p, None)] if tide else river(p, s := e(box), spine(p, courses), shore) or pools(p, s)
         for g, seen, *creek in parts:
             q, z = shore(g); own = shapely.dwithin(shapely.points(q[:, :2]), p.boundary, .1); h = height(seen, z[own] if own.any() else z, sea, any(creek)); mine.append([g, sea + .05 if any(creek) and h < sea + TIDE else h])
+        swift = not tide and any(c for _, _, *creek in parts for c in creek)
         if len(mine) > 1: mine = stairs(mine, [s for _, s, *_ in parts])
         mine = [[q, z] for g, z in mine for q in rings(g)]
         for k, (g, z) in enumerate(mine):
-            c = np.round(np.asarray(shapely.geometry.polygon.orient(g).exterior.coords)[:-1, :2], 2); more = {} if tide else edges(g, z, p, land, [o for j, o in enumerate(mine) if j != k]); b = banks(c, p, green, [LineString(np.array(e[1:]).reshape(-1, 2)) for v in more.values() for e in v])
-            out.append(dict(z=round(z - LIFT, 2), p=c.reshape(-1).tolist(), **more, **({"bank": b} if b else {})))
+            c = np.round(np.asarray(shapely.geometry.polygon.orient(g).exterior.coords)[:-1, :2], 2); more = {} if tide else edges(g, z, p, land, [o for j, o in enumerate(mine) if j != k]); b = banks(c, p, green, [LineString(np.array(e[1:]).reshape(-1, 2)) for n, v in more.items() if n == "edge" or not swift for e in v])
+            out.append(dict(z=round(z - LIFT, 2), p=c.reshape(-1).tolist(), **more, **({"bank": b} if b else {}), **({"swift": 1} if swift else {})))
     return out
 
 

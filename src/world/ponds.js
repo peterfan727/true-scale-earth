@@ -5,7 +5,7 @@
 // 3D made with: Claude Opus 5.6
 import { ahead, distance, priority, range } from './approach.js';
 import * as THREE from 'three';
-import { patch } from '../core/shared.js'; import { Banks } from './banks.js'; import { seawallMaterial } from './seawall.js';
+import { patch } from '../core/shared.js'; import { Banks } from './banks.js'; import { seawallMaterial } from './seawall.js'; import { sight, waterMaterial } from './water.js';
 
 const FAR = 420, NEAR = 70;                                    // metres: how far they are drawn, how far they throw a shadow
 export const LIFT = .22, IN = .06, OUT = .30;                  // m: the water stands this much above `z` (water.js); how far the stone reaches in over the water and out over the land
@@ -14,8 +14,8 @@ const rnd = (i) => { const v = Math.sin(i * 127.1 + 3.7) * 43758.5453; return v 
 
 // [height, x, y, x, y, ...] -> height and corners
 const run = (e) => { const p = []; for (let i = 1; i + 1 < e.length; i += 2) p.push([e[i], e[i + 1]]); return { h: e[0], p }; };
-// what a city's ponds need: [{ z: height of the water, edges, falls }]
-export const held = (man) => (man.lakes || []).filter((l) => l.edge || l.fall).map((l) => ({ z: l.z + LIFT, edges: (l.edge || []).map(run), falls: (l.fall || []).map(run) }));
+// what a city's ponds need: [{ z: height of the water, edges, falls, swift: a river }]
+export const held = (man) => (man.lakes || []).filter((l) => l.edge || l.fall).map((l) => ({ z: l.z + LIFT, swift: !!l.swift, edges: (l.edge || []).map(run), falls: (l.fall || []).map(run) }));
 
 // the way to the outside at each corner, long enough that the edge keeps its width round it. The water is on the left
 function outward(p) {
@@ -60,24 +60,59 @@ export function fallShape(s, { h, p }, z) {
   return s;
 }
 
+// A river doesn't fall over a ledge: it runs down a few metres of stones, farther in the middle than at its banks, in waves that stand still. Source: own design, every shape of it is a guess.
+const EASY = 11, SHORT = 4.5, LONG = 9, ROWS = 8, PAST = 1.35, WAVE = .16;      // m along for each metre down, the least and the most of it; rows down the rapid, how far its foam goes on below it, how high its waves stand
+const soft = (v) => { const i = Math.floor(v), f = v - i, k = f * f * (3 - 2 * f); return rnd(i) * (1 - k) + rnd(i + 1) * k; };
+// places every metre across the river: [x, y, way down the river x, y, metres across, metres that the rapid is long]. wet(x, y): is the lower water there?
+export function rapid({ h, p }, z, wet = () => true) {
+  const n = outward(p), out = [], D = z - h; let all = 0, u = 0; for (let i = 1; i < p.length; i++) all += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+  for (let i = 1; i < p.length; i++) {
+    const a = p[i - 1], b = p[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.round(L));
+    for (let k = i === 1 ? 0 : 1; k <= m; k++) { const t = k / m, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, nx = n[i - 1][0] * (1 - t) + n[i][0] * t, ny = n[i - 1][1] * (1 - t) + n[i][1] * t, at = u + L * t, side = Math.min(at, all - at);
+      const most = Math.min(LONG, Math.max(SHORT, D * EASY)) * Math.sqrt(Math.min(1, side / 6)) * (.6 + .4 * soft(at * .31 + a[0])); let far = REACH; while (far < most && wet(x + nx * (far + .4), y + ny * (far + .4))) far += .4; out.push([x, y, nx, ny, at, Math.min(Math.max(most, REACH), far)]); }
+    u += L;
+  }
+  return out;
+}
+// Two nets over the same places, `over` m apart: the water itself, and its foam, which goes on over the lower pool. `stone` is metres across, metres down the river, part of the way down, 2 and half the height of the fall
+function slide(way, { h }, z, o, end, over) {
+  const pos = [], nor = [], stone = [], idx = [], D = z - h, n = ROWS + (end > 1 ? 2 : 0) + 1;
+  way.forEach(([x, y, nx, ny, u, far], i) => { for (let r = 0; r < n; r++) {
+    const v = r / (n - 1) * end, a = v * far - .05, down = Math.min(1, v), rise = Math.sin(Math.PI * down) * WAVE * Math.min(1, D) * (soft(u * .7 + Math.round(down * ROWS) * 17.3) - .35);
+    pos.push(x + nx * a - o[0], z + .004 - (D + .02) * down * down * (3 - 2 * down) * .55 - (D + .02) * down * .45 + rise + over + (over && v >= 1 ? .02 : 0), o[1] - y - ny * a); const t = D / Math.max(far, .1), l = Math.hypot(t, 1); nor.push(nx * t / l, 1 / l, -ny * t / l); stone.push(u, v * far, v, 2 + Math.min(.95, D / 2));
+    if (i && r) { const c = i * n + r, b = c - n; idx.push(b - 1, b, c, b - 1, c, c - 1); } } });
+  const g = new THREE.BufferGeometry(), f = (q, k) => new THREE.Float32BufferAttribute(q, k); g.setAttribute('position', f(pos, 3)); g.setAttribute('normal', f(nor, 3)); g.setAttribute('stone', f(stone, 4)); g.setAttribute('over', f(new Array(pos.length / 3).fill(.3), 1)); g.setAttribute('open', f(new Array(pos.length / 3).fill(.05), 1)); g.setIndex(idx); g.computeBoundingSphere(); return g;
+}
+export const rapidShapes = (e, z, o, wet) => { const way = rapid(e, z, wet); return [slide(way, e, z, o, 1, 0), slide(way, e, z, o, PAST, .015)]; };
+// What holds a river in where the land beside it is lower: no wall, but a low ridge of its own stones
+const RIDGE = [[-1.1, (z, h) => z - .45], [-.15, (z, h) => h - .03], [.45, (z, h) => h], [1.7, (z, h, l) => Math.min(h - .1, l) - .12]], COBBLES = 31;
+export function ridgeShape({ h, p }, z, land, o) {
+  const pos = [], nor = [], mat = [], idx = [], way = rapid({ h: z - 1, p }, z), n = RIDGE.length;
+  way.forEach(([x, y, nx, ny], i) => RIDGE.forEach(([a, up], r) => { const X = x + nx * a, Y = y + ny * a, t = r < 2 ? -.35 : r > 2 ? .35 : 0, l = Math.hypot(t, 1); pos.push(X - o[0], up(z, h, land(X, Y)), o[1] - Y); nor.push(Math.round(nx * t / l * 127), Math.round(127 / l), Math.round(-ny * t / l * 127), 0); mat.push(COBBLES, 0, 0, 0); if (i && r) { const c = i * n + r, b = c - n; idx.push(b - 1, b, c, b - 1, c, c - 1); } }));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 4, true)); g.setAttribute('mat', new THREE.BufferAttribute(new Uint8Array(mat), 4)); g.setIndex(idx); g.computeBoundingSphere(); return g;
+}
+const inside = (p, x, y) => { let on = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > y) !== (p[j + 1] > y) && x < (p[j] - p[i]) * (y - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) on = !on; return on; };
+
 // smooth and clear at the edge, in white strands further down
 const FALL = /* glsl */`
   float far_ = smoothstep(.02, .14, max(fwidth(vS.x), .5 * fwidth(vS.y))), t_ = uTime; vec3 c_;
-  if (vS.w > .5) { float w_ = vnoise(vec2(vS.x * 5., vS.y * 7. - t_ * 1.4)) * .6 + vnoise(vec2(vS.x * 17., vS.y * 15. - t_ * 2.3)) * .4; if (mix(w_, .5, far_ * .7) < .28 + vS.y * .62) discard; c_ = vec3(.62, .66, .66); rough_ = .7; }
+  if (vS.w > 1.5) { float much_ = (vS.w - 2.) * 2., from_ = vnoise(vec2(vS.x * .23, 7.)) * .7, on_ = smoothstep(from_, from_ + .25, vS.z) * (1. - smoothstep(.85, 1.35, vS.z)), w_ = vnoise(vec2(vS.x * .9, vS.y * .5 - t_ * .9)) * .34 + vnoise(vec2(vS.x * 4.7, vS.y * 2.1 - t_ * 2.1)) * .33, fine_ = mix(vnoise(vec2(vS.x * 19., vS.y * 11. - t_ * 6.)), .5, far_ * .6); w_ += fine_ * .33;
+    float over_ = w_ - mix(.80, mix(.56, .40, min(much_, 1.)), on_); if (over_ < 0.) discard; c_ = mix(vec3(.17, .21, .20), vec3(.60, .64, .64), smoothstep(0., .20, over_) * (.55 + .45 * fine_)); rough_ = .7; }
+  else if (vS.w > .5) { float w_ = vnoise(vec2(vS.x * 5., vS.y * 7. - t_ * 1.4)) * .6 + vnoise(vec2(vS.x * 17., vS.y * 15. - t_ * 2.3)) * .4; if (mix(w_, .5, far_ * .7) < .28 + vS.y * .62) discard; c_ = vec3(.62, .66, .66); rough_ = .7; }
   else {
     float down_ = vS.y, thin_ = vnoise(vec2(vS.x * 1.3, 4.)), a_ = vnoise(vec2(vS.x * 9. + down_ * .6, down_ * 2.2 - t_ * 3.1)), b_ = vnoise(vec2(vS.x * 31., down_ * 3.1 - t_ * 4.3)), s_ = mix(a_ * .55 + b_ * .45, .5, far_);
     float white_ = smoothstep(.12, .45, down_) * smoothstep(.34, .72, s_ + (thin_ - .5) * .35 + .10); c_ = mix(vec3(.150, .160, .155), vec3(.58, .62, .62), white_ * .8); rough_ = mix(.10, .55, white_); bump_ = normalize(N + vec3(N.z, 0., -N.x) * (a_ - .5) * .5 * (1. - far_)); }
   diffuseColor.rgb = c_; float o_ = ambient(skyOpen(vW)); occ *= o_; occS = occ;`;
-let WATER; export const fallMaterial = () => WATER ||= patch(new THREE.MeshStandardMaterial({ roughness: 1 }), { key: 'pondfall', vPars: 'attribute vec4 stone; varying vec4 vS;', vMain: 'vS = stone;', fPars: 'varying vec4 vS;', fColor: 'vec3 bump_ = N;' + FALL, fNormal: 'normal = normalize((viewMatrix * vec4(bump_, 0.)).xyz);' });
+let WATER, RIVER; export const fallMaterial = () => WATER ||= patch(new THREE.MeshStandardMaterial({ roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), { key: 'pondfall', vPars: 'attribute vec4 stone; varying vec4 vS;', vMain: 'vS = stone;', fPars: 'varying vec4 vS;', fColor: 'vec3 bump_ = N;' + FALL, fNormal: 'normal = normalize((viewMatrix * vec4(bump_, 0.)).xyz);' });
 
 // what stops a rider: the stone edges, low enough to jump (six numbers each, see addWalls in solid.js)
 export function stops(ponds, land) {
-  const out = []; for (const w of ponds) for (const { h, p } of w.edges) { const n = outward(p); for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], q = [a[0] + n[i - 1][0] * OUT, a[1] + n[i - 1][1] * OUT, b[0] + n[i][0] * OUT, b[1] + n[i][1] * OUT]; out.push(...q, h, Math.min(land(q[0], q[1]), land(q[2], q[3])) - .5); } } return new Float32Array(out);
+  const out = []; for (const w of ponds) if (!w.swift) for (const { h, p } of w.edges) { const n = outward(p); for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], q = [a[0] + n[i - 1][0] * OUT, a[1] + n[i - 1][1] * OUT, b[0] + n[i][0] * OUT, b[1] + n[i][1] * OUT]; out.push(...q, h, Math.min(land(q[0], q[1]), land(q[2], q[3])) - .5); } } return new Float32Array(out);
 }
 
 export class Ponds {
   constructor(scene, man, { city, terrain }) {
-    this.scene = scene; this.at = [1e9, 1e9]; const land = (x, y) => terrain.ground(x, y); this.land = land; const all = held(man); this.stone = all.some((w) => w.edges.length) ? seawallMaterial() : null;
+    this.scene = scene; this.at = [1e9, 1e9]; const land = (x, y) => terrain.ground(x, y); this.land = land; const all = held(man); this.lakes = all.some((w) => w.swift) ? man.lakes : []; this.stone = all.some((w) => w.edges.length && !w.swift) ? seawallMaterial() : null;
     this.city = city;
     this.list = all.map(w => {
       const c = [...w.edges, ...w.falls].flatMap(e => e.p), xs = c.map(p => p[0]), ys = c.map(p => p[1]);
@@ -88,6 +123,11 @@ export class Ponds {
   }
   make(w) {
     const put = (s, mat) => { const m = new THREE.Mesh(s.build(), mat); m.position.set(w.x, 0, -w.y); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); this.scene.add(m); return m; }, o = [w.x, w.y], out = [];
+    if (w.swift) {
+      const mesh = (g, mat) => put({ build: () => g }, mat); for (const e of w.edges) mesh(ridgeShape(e, w.z, this.land, o), this.city.mats.ground);
+      for (const e of w.falls) { const low = this.lakes.filter((l) => Math.abs(l.z + LIFT - e.h) < .03), [water, foam] = rapidShapes(e, w.z, o, (x, y) => low.some((l) => inside(l.p, x, y))); sight.ask(mesh(water, RIVER ||= waterMaterial())); mesh(foam, fallMaterial()); }
+      return out;
+    }
     if (w.edges.length) { const s = new Shape(o); for (const e of w.edges) edgeShape(s, e, w.z, this.land); out.push(put(s, this.stone)); }
     if (w.falls.length) { const s = new Shape(o); for (const e of w.falls) fallShape(s, e, w.z); out.push(put(s, fallMaterial())); } return out;
   }
@@ -108,9 +148,9 @@ export class Ponds {
         if (this.rush) w.meshes = this.make(w);
         else { const rank = priority(d, distance(w, px, py, up), w.rx + w.ry); if (rank < score) { next = w; score = rank; } }
       }
-      if (w.meshes && w.edges.length) w.meshes[0].castShadow = d < NEAR;
+      if (w.meshes && w.edges.length && !w.swift) w.meshes[0].castShadow = d < NEAR;
     }
-    if (next) { next.meshes = this.make(next); if (next.edges.length) next.meshes[0].castShadow = distance(next, x, y, up) < NEAR; this.at = [1e9, 1e9]; }
+    if (next) { next.meshes = this.make(next); if (next.edges.length && !next.swift) next.meshes[0].castShadow = distance(next, x, y, up) < NEAR; this.at = [1e9, 1e9]; }
   }
 }
 export { Shape };
