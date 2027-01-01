@@ -200,19 +200,23 @@ def lakes(outlines, land, raw=None, corner=(0, 0), sea=-99., green=(), courses=(
         if len(mine) > 1: mine = stairs(mine, [s for _, s, *_ in parts])
         mine = [[q, z] for g, z in mine for q in rings(g)]
         for k, (g, z) in enumerate(mine):
-            c = np.round(np.asarray(shapely.geometry.polygon.orient(g).exterior.coords)[:-1, :2], 2); more = {} if tide else edges(g, z, p, land, [o for j, o in enumerate(mine) if j != k]); b = banks(c, p, green, [LineString(np.array(e[1:]).reshape(-1, 2)) for n, v in more.items() if n == "edge" or not swift for e in v])
+            c = np.round(np.asarray(shapely.geometry.polygon.orient(g).exterior.coords)[:-1, :2], 2); more = {} if tide else edges(g, z, p, land, [o for j, o in enumerate(mine) if j != k]); b = banks(c, p, green, [LineString(np.array(e[1:]).reshape(-1, 2)) for n, v in more.items() if n == "edge" or not swift for e in v], swift=swift)
             out.append(dict(z=round(z - LIFT, 2), p=c.reshape(-1).tolist(), **more, **({"bank": b} if b else {}), **({"swift": 1} if swift else {})))
     return out
 
 
-def banks(c, whole, green, stone, short=4.):
+def banks(c, whole, green, stone, short=4., swift=False):
     """Where along the corners c of a pool grass or wood grows down to the water: [surface, first corner, last corner, ...]; the last can lie past the end,
     where the outline begins again. No stub of stone in a bank, and none of bank between stones."""
     n = len(c); d = np.roll(c, -1, 0) - c; L = np.hypot(*d.T); m = c + d / 2; o = np.c_[d[:, 1], -d[:, 0]] / np.maximum(L, 1e-6)[:, None]; kind = np.zeros(n, int); rim = shapely.dwithin(whole.boundary, shapely.points(m), .15)
     for k, g in green:
         shapely.prepare(g)
         for e in (.4, .8): kind[(kind == 0) & rim & shapely.contains_xy(g, *(m + o * e).T)] = k
-    return tidy(c, kind, rim, stone, short)
+    if swift:      # the tip of an island between two rapids is too narrow to be found beside its outline: it is of what grows next to it
+        for k, i, j in runs(np.where(rim & (kind == 0), 1, 0)):
+            q = np.arange(i, j) % n
+            if k and L[q].sum() < short and (at := min(((shapely.distance(g, shapely.points(m[q])).min(), v) for v, g in green), default=(9, 0)))[0] < 1: kind[q] = at[1]
+    return tidy(c, kind, rim, stone, short, keep=swift)
 
 
 def runs(kind):
@@ -227,15 +231,15 @@ def runs(kind):
     return out
 
 
-def tidy(c, kind, rim, stone, short=4.):
-    """The list `bank` from the surface on every side of the outline c. rim: the sides that lie on the shore, not between two pools"""
+def tidy(c, kind, rim, stone, short=4., keep=False):
+    """The list `bank` from the surface on every side of the outline c. rim: the sides that lie on the shore, not between two pools. keep: also short banks"""
     n = len(c); d = np.roll(c, -1, 0) - c; L = np.hypot(*d.T); m = c + d / 2; kind = kind.copy()
     if stone: kind[shapely.dwithin(shapely.union_all(stone), shapely.points(m), .3)] = 0
     for soft in (True, False):      # first short pieces of stone go, then short pieces of bank
         for k, i, j in runs(kind > 0):
             if j - i < n and bool(k) != soft and sum(L[q % n] for q in range(i, j)) < short:
                 if soft and rim[[q % n for q in range(i, j)]].all() and not (stone and any(l.distance(shapely.Point(m[q % n])) < .3 for l in stone for q in range(i, j))): kind[[q % n for q in range(i, j)]] = kind[(i - 1) % n]
-                elif not soft: kind[[q % n for q in range(i, j)]] = 0
+                elif not soft and not keep: kind[[q % n for q in range(i, j)]] = 0
     return [int(v) for k, i, j in runs(kind) if k for v in (k, i, j)]
 
 
