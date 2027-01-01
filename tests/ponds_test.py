@@ -94,6 +94,8 @@ for l in grown:      # a bank of earth runs right up to a rapid: no stub of ston
     for i, j in zip(l["bank"][1::3], l["bank"][2::3]): had[np.arange(i, j) % n] = True
     d = np.roll(c, -1, 0) - c; side += sum(np.hypot(*d[k]) for k in range(n) if not had[k] and wavy.boundary.distance(Point(c[k] + d[k] / 2)) < .05)
 assert side < 1, f"{side:.1f} m of stone beside the rapids"
+tip = Polygon([(0, 0), (40, 0), (40, 30), (22, 30), (20.4, 10.2), (20, 10), (19.6, 10.2), (18, 30), (0, 30)]); pool = np.array([(0, 0), (40, 0), (40, 10.2), (20.4, 10.2), (20, 10), (19.6, 10.2), (0, 10.2)], float); grass = Polygon([(21.9, 30), (20.2, 10.6), (19.8, 10.6), (18.1, 30)])
+assert ponds.banks(pool, tip, [(2, grass)], [], swift=True) == [2, 3, 5] and not ponds.banks(pool, tip, [(2, grass)], []), "the tip of an island between two rapids is no wall"
 assert all(bow.boundary.distance(Point(e[k:k + 2])) < .1 for _, l in pools for e in l.get("fall", []) for k in (1, len(e) - 2)) and not any("edge" in l for _, l in pools)
 for a, l in pools:
     for b, m in pools:
