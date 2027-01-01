@@ -14,7 +14,7 @@ from common import *
 from steady import on_grid
 
 # surface name -> number in the tile data; the same order is used in src/city/tile.worker.js and src/core/materials.js
-SURFACE = dict(seawalk=18, band=19, brickwalk=20, pebble=21, brick=22, fan=23, slab=24, boards=25, setts=26, blockroad=27, brickroad=28, stripe=29, crossbrick=30)
+SURFACE = dict(seawalk=18, band=19, brickwalk=20, pebble=21, brick=22, fan=23, slab=24, boards=25, setts=26, blockroad=27, brickroad=28, stripe=29, crossbrick=30, shorerock=31)
 # things that stand on the ground -> number in the tile data, see KINDS in src/world/props.js
 PROP = dict(rail_black=16, rail_white=17, rail_grey=18, rail_cable=19, blocks=20, low_wall=21, lantern=22, globe=23, disc=24, boxlamp=25, gastown=26, chain=27, post=28, bench_iron=29, coping=30, log_short=31, log=32, rock_small=34, rock=35, riprap=37, red_lamp=38, light_tubes=40, bench_steel=43, tall_grass=44, hook=45, light_post=46)
 PANEL = {16: 2., 17: 2., 18: 2., 19: 2., 20: 2., 21: 2., 27: 2.2, 30: 2.}      # metres that one piece covers

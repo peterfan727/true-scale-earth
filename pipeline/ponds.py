@@ -419,7 +419,7 @@ def corners(p, hard, sharp=35.):
     turn = np.degrees(np.abs(np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1)))); return int(((turn > sharp) & (shapely.distance(hard, shapely.points(q)) > 2)).sum())
 
 
-def green(final): return [(2, final["grass"]), (9, final["forest"]), (8, final["gravel"])]
+def green(final): return [(2, final["grass"]), (9, final["forest"]), (31, final["gravel"])]
 
 
 def main():

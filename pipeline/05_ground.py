@@ -750,7 +750,7 @@ if __name__ == "__main__":
     paving.walls = promenade.at_stairs(paving.banks, outdoor)
     paving.lay.insert(0, ("band", shapely.union_all([l.buffer(.23, cap_style="flat") for l in paving.walls]), (*WALKS, "bike", "turf")))
     paving.props = [q for q in paving.props if q[0] not in (PROP["rock_small"], PROP["tall_grass"]) or not road_deck.contains(Point(q[1], q[2]))]      # nothing is planted on a bridge, nor in its shade
-    paving.shores(final["alley"]); paving.natural(seawall.natural(), final["sand"]); paving.reeds(lake); paving.put("alley", car_parks(alleys), ("paved",))
+    paving.shores(final["alley"]); paving.natural(seawall.natural(), final["sand"]); paving.reeds(lake); paving.put("alley", car_parks(alleys), ("paved",)); paving.put("shorerock", shingle, ("gravel",))      # a river bank is cobbles and rock, darker and coarser than a path of gravel
     bare = on_paving(tiled, paving.lay); [paving.put(n, a.intersection(bare), ("path",)) for n, a, takes in list(paving.lay) if takes == ("paved",)]      # such a path is what lies around it: also asphalt or gravel, not slabs in the middle of them
     paving.put("paved", bare, ("path",)); print("footpaths that only cross paved ground", round(bare.area), "m2", flush=True); paving.stones(seg, bikes, paths)
     for name, area in plazas.floors(squares): paving.put(name, area, ("plaza",))
