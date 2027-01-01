@@ -49,7 +49,10 @@ for l in run:
     q = Polygon(np.array(l["p"]).reshape(-1, 2)).representative_point(); assert abs(top(l) - float(bed(q.x, q.y))) < .6, (top(l), q)
 # two pieces of a river side by side are one water, without a wall between them. An island between two pieces stays land, and a pond beside the river its own
 piece = lambda g, c="river": {"geometry": g, "class": c}; every = box(-99, -99, 199, 99); a, b = box(0, 0, 100, 12), box(40, 12, 70, 20); [one] = ponds.outlines([piece(a), piece(b)], Polygon(), every); assert abs(one.area - 1440) < 1
-assert len(ponds.outlines([piece(a), piece(b, "pond")], Polygon(), every)) == 2 and len(ponds.outlines([piece(a), piece(box(30, 12, 80, 40).difference(box(40, 11, 70, 30)))], Polygon(), every)) == 2
+assert len(ponds.outlines([piece(a), piece(b, "pond")], Polygon(), every)) == 2
+c = box(30, 12, 80, 40).difference(box(40, 11, 70, 30)); [one] = ponds.outlines([piece(a), piece(c)], Polygon(), every); assert len(one.interiors) == 1
+# what the map only calls water belongs to the river if it lies along it, and not if the river only runs out of it
+assert len(ponds.outlines([piece(a), piece(box(20, 12, 60, 20), "water")], Polygon(), every)) == 1 and len(ponds.outlines([piece(a), piece(box(-90, -40, 0, 50), "water")], Polygon(), every)) == 2
 # where the map ends is no bank: the bed of the river there doesn't pull the water down
 here = box(-20, -50, 100, 50); [cut] = ponds.outlines([{"geometry": box(-10, -7, 300, 7)}], Polygon(), here); banks = lambda x, y: np.where((np.abs(y) < 7) & (np.asarray(x) >= -10), 7., 12.)
 [l] = ponds.lakes([cut], banks, scan(flat(10)), courses=[LineString([(-10, 0), (300, 0)])], area=here); assert abs(top(l) - 10) < .05, top(l)
@@ -81,6 +84,13 @@ assert abs(ponds.hold(l, [dict(lake=0, at=south)]) - 30) < .1 and len(l[0]["edge
 q = np.array(l[0]["edge"][0][1:]).reshape(-1, 2); assert np.abs(q[:, 1]).max() < .01 and q[0, 0] < q[-1, 0], "the water lies on its left"
 assert l[0]["bank"][2] - l[0]["bank"][1] == 3; was = [list(e) for e in l[0]["edge"]]; assert ponds.hold(l, []) == 0 and l[0]["edge"] == was
 l = pond(); assert abs(ponds.hold(l, [dict(lake=0, at=[[x + .5, y] for x in range(30) for y in (0, 20)] + [[x, y + .5] for y in range(20) for x in (0, 30)])]) - 100) < .1 and "bank" not in l[0] and len(l[0]["edge"]) == 1
+# a side channel stands as high as the river beside it: every fall goes on past the island, from shore to shore, and no pool covers the island
+bow = box(0, 0, 320, 12).union(box(80, 12, 240, 50).difference(box(92, 11, 228, 38))); run = ponds.lakes([bow], lambda x, y: 20 - np.asarray(x) * .02 + .3, scan(lambda x, y: 20 - np.asarray(x) * .02, 1.), courses=[LineString([(0, 6), (320, 6)])])
+pools = [(Polygon(np.array(l["p"]).reshape(-1, 2)), l) for l in run]; all_ = shapely.union_all([p for p, _ in pools]); assert len(pools) > 8 and abs(all_.area - bow.area) < 5 and not all_.contains(Point(160, 25))
+assert all(bow.boundary.distance(Point(e[k:k + 2])) < .1 for _, l in pools for e in l.get("fall", []) for k in (1, len(e) - 2)) and not any("edge" in l for _, l in pools)
+for a, l in pools:
+    for b, m in pools:
+        if a.distance(b) < .05 and abs(l["z"] - m["z"]) > .05: assert shapely.union_all([LineString(np.array(e[1:]).reshape(-1, 2)) for q in (l, m) for e in q.get("fall", [])]).buffer(.1).contains(a.buffer(.03).intersection(b.buffer(.03)).buffer(-.02)), "a step without a fall"
 print("ok")
 
 # a creek that the map cut into two pieces: no sliver of land where they meet
