@@ -50,6 +50,16 @@ for l in run:
 # two pieces of a river side by side are one water, without a wall between them. An island between two pieces stays land, and a pond beside the river its own
 piece = lambda g, c="river": {"geometry": g, "class": c}; every = box(-99, -99, 199, 99); a, b = box(0, 0, 100, 12), box(40, 12, 70, 20); [one] = ponds.outlines([piece(a), piece(b)], Polygon(), every); assert abs(one.area - 1440) < 1
 assert len(ponds.outlines([piece(a), piece(b, "pond")], Polygon(), every)) == 2 and len(ponds.outlines([piece(a), piece(box(30, 12, 80, 40).difference(box(40, 11, 70, 30)))], Polygon(), every)) == 2
+# where the map ends is no bank: the bed of the river there doesn't pull the water down
+here = box(-20, -50, 100, 50); [cut] = ponds.outlines([{"geometry": box(-10, -7, 300, 7)}], Polygon(), here); banks = lambda x, y: np.where((np.abs(y) < 7) & (np.asarray(x) >= -10), 7., 12.)
+[l] = ponds.lakes([cut], banks, scan(flat(10)), courses=[LineString([(-10, 0), (300, 0)])], area=here); assert abs(top(l) - 10) < .05, top(l)
+# the small rest of a river at the edge of the map has water too, a puddle has none
+assert len(ponds.outlines([{"geometry": box(-100, 10, 4, 20)}], Polygon(), box(0, 0, 100, 100))) == 1 and not ponds.outlines([{"geometry": box(10, 10, 14, 20)}], Polygon(), box(0, 0, 100, 100))
+# a middle line that the map cut into pieces, with a creek that joins it, gives the same river as one line
+fall = lambda x, y: 20 - np.asarray(x) * .03; long_ = box(0, -5, 320, 5); near = lambda x, y: fall(x, y) + 2; pools = [ponds.lakes([long_], near, scan(fall, 1.), courses=c) for c in ([LineString([(0, 0), (320, 0)])], [LineString([(0, 0), (160, 0)]), LineString([(320, 0), (160, 0)]), LineString([(160, 0), (165, 40)])])]
+assert len(pools[0]) == len(pools[1]) > 9 and np.allclose(sorted(map(top, pools[0])), sorted(map(top, pools[1])), atol=.05), [len(q) for q in pools]
+# a creek through a pond leaves it a pond, and one through a river's outline is its middle line
+water = lambda c: [{"geometry": box(0, 0, 120, 10), "class": c}, {"geometry": LineString([(-30, 5), (150, 5)]), "class": "stream"}]; assert not ponds.courses(water("pond")) and ponds.courses(water("river"))[0].length > 119
 # where the scan saw a roof, or nothing at all, the water stays below the land. Where the tide runs in it stands at the sea
 [l] = ponds.lakes([box(0, 0, 30, 20)], flat(4), scan(flat(9))); assert abs(top(l) - 3.9) < .02 and "edge" not in l
 [l] = ponds.lakes([box(0, 0, 30, 20)], flat(4)); assert abs(top(l) - 3.9) < .02
