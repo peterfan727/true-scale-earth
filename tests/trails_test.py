@@ -125,3 +125,13 @@ for finish, side in [((8, 4), 1), ((8, -4), -1), ((12, 0), 0), ((12, 4), 0)]:
     assert T.openings(board, 1.55, own, shapely.STRtree([own]), {id(own): 1.55}) == ([[side, 6.37, 8]] if side else [])
     back = own.reverse()
     assert T.openings(board.reverse(), 1.55, back, shapely.STRtree([back]), {id(back): 1.55}) == ([[-side, 0, 1.63]] if side else [])
+
+# A city without trails may have no bank of earth anywhere, or ponds without one.
+with tempfile.TemporaryDirectory() as empty, patch.object(T, "OUT", pathlib.Path(empty)):
+    assert T.tidy([], [], []) == {} and T.tidy([], [], [{"z": 1, "p": [0, 0, 9, 0, 9, 9]}]) == {}
+
+# Only the edge that lies on a bank turns to earth: not the granite or the sloping stone a hand beside it, nor an edge that crosses it.
+soft = LineString([(0, 10), (30, 10)]); shapely.prepare(soft); line = lambda y: np.array([(0., y), (10., y), (30., y)])
+assert [T.earthen(line(y), k, soft) for y, k in ((10, 0), (9.8, 0), (9.9, 2), (10, 2))] == [[1, 1], [0, 0], [2, 2], [2, 2]]
+assert T.earthen(np.array([(5., 5.), (5., 15.)]), 0, soft) == [0]
+assert T.earthen(np.array([(0., 10.), (9., 10.), (9.4, 10.2), (9.8, 10.), (20., 10.)]), 0, soft) == [1, 1, 1, 1], "a rounded tip is no stub of stone"

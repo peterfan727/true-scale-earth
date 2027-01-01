@@ -422,7 +422,7 @@ if __name__ == "__main__":
     write("network.bin", network_arrays(N), dict(unit=.2))
 
     # --- water, for the map and for lakes
-    scan = CACHE / "dsm_raw.npy"; lakes = ponds.lakes(ponds.outlines(G["lakes"], sea, box(LX, LY, X1 - OX, Y1 - OY), built()), ponds.grid(drawn(0, 1, name="ground4_low.npy"), LX, LY), np.load(scan, mmap_mode="r") if scan.exists() else None, (LX, LY), CFG["sea_level"], ponds.green(G["final"]), ponds.courses(layer("water"))); print(ponds.report(lakes))
+    scan = CACHE / "dsm_raw.npy"; lakes = ponds.lakes(ponds.outlines(G["lakes"], sea, box(LX, LY, X1 - OX, Y1 - OY), built()), ponds.grid(drawn(0, 1, name="ground4_low.npy"), LX, LY), np.load(scan, mmap_mode="r") if scan.exists() else None, (LX, LY), CFG["sea_level"], ponds.green(G["final"]), ponds.courses(layer("water")), box(LX, LY, X1 - OX, Y1 - OY)); print(ponds.report(lakes))
     # --- far scenery
     F = np.load(CACHE / "far.npz"); fb = np.load(CACHE / "far_b.npy"); d = np.hypot(np.maximum(np.abs(fb[:, 0] - (LX + X1 - OX) / 2) - (X1 - X0) / 2, 0), np.maximum(np.abs(fb[:, 1] - (LY + Y1 - OY) / 2) - (Y1 - Y0) / 2, 0)); ar = fb[:, 2] * fb[:, 3]
     fb = fb[((d < 2200) & (ar > 70)) | (fb[:, 5] > 18) | (ar > 1200)]; print("far buildings kept", len(fb))

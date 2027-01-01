@@ -321,10 +321,22 @@ def open_rails(a, o, joints):
     return changed
 
 
+def earthen(w, kind, soft):
+    """Which sides of one shore line w are banks of earth -> a kind for every side. Only an edge that lies on the bank itself: one that runs beside it, or is stone with a slope of its own, stays.
+    A side of less than a step between two that are banks is one too: a rounded tip lies a hand beside the outline."""
+    near = lambda p, q, d: all(soft.dwithin(Point(p + (q - p) * t), d) for t in (.25, .5, .75)); sides = list(zip(w[:-1], w[1:]))
+    if kind > 1: return [int(kind)] * len(sides)
+    out = [1 if near(p, q, .1) else int(kind) for p, q in sides]
+    for k in range(1, len(out) - 1):
+        p, q = sides[k]
+        if out[k - 1] == 1 and not out[k] and 1 in out[k + 1:k + 4] and np.hypot(*(q - p)) < 1 and near(p, q, .3): out[k] = 1
+    return out
+
+
 def tidy(cut, paved, lakes, things=()):
     """What the tiles say about the ground under the trails and beside lakes: no paint on gravel, no tree in the middle of the way, and a bank of
     earth instead of a granite edge where forest or grass runs down to a lake."""
-    lines = [LineString(r["p"]) for r in cut]; tree = STRtree(lines); half = np.array([r["half"] for r in cut]); paved = shapely.union_all([LineString(p).buffer(w) for p, w in paved]); shapely.prepare(paved); rims = [Polygon(np.array(l["p"]).reshape(-1, 2)) for l in lakes]; soft = shapely.multilinestrings([LineString(c[np.arange(i, j + 1) % len(c)]) for l in lakes for c in [np.array(l["p"]).reshape(-1, 2)] for i, j in zip(l.get("bank", [])[1::3], l.get("bank", [])[2::3])]); shapely.prepare(soft); n = collections.Counter()
+    lines = [LineString(r["p"]) for r in cut]; tree = STRtree(lines); half = np.array([r["half"] for r in cut]); paved = shapely.union_all([LineString(p).buffer(w) for p, w in paved]); shapely.prepare(paved); rims = [Polygon(np.array(l["p"]).reshape(-1, 2)) for l in lakes]; soft = shapely.union_all([LineString(c[np.arange(i, j + 1) % len(c)]) for l in lakes for c in [np.array(l["p"]).reshape(-1, 2)] for i, j in zip(l.get("bank", [])[1::3], l.get("bank", [])[2::3])]); shapely.prepare(soft); n = collections.Counter()
     joints = landings(things)
     def out_of(p, room):                                 # how far inside the edge of a trail, and the way out of it
         best = None
@@ -351,10 +363,7 @@ def tidy(cut, paved, lakes, things=()):
         if lake and len(a["shoren"]):
             ns, ks, cs = [], [], []
             for c, kind in zip(np.split(a["shore"].reshape(-1, 2), np.cumsum(a["shoren"])[:-1]), a["shorek"]):
-                w = c / 50 + o; bank = []
-                for p, q in zip(w[:-1], w[1:]):
-                    bank.append(1 if soft.dwithin(Point((p + q) / 2), .3) else int(kind))
-                at = 0
+                bank = earthen(c / 50 + o, kind, soft); at = 0
                 for e in range(1, len(bank) + 1):
                     if e == len(bank) or bank[e] != bank[at]: ns.append(e - at + 1); ks.append(bank[at]); cs.append(c[at:e + 1]); at = e
             if 1 in ks: n["banks"] += sum(k == 1 for k in ks); a.update(shoren=np.array(ns, np.uint16), shorek=np.array(ks, np.uint8), shore=np.concatenate(cs).reshape(-1)); change = True
