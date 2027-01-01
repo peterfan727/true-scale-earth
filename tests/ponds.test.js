@@ -1,7 +1,7 @@
 // True Scale Earth, © 2026 Isaiah Macadam and contributors. AGPL-3.0-or-later with additional terms: LICENSE-EXCEPTION.md
 // What holds the water of ponds in: stone edges and the falls between two pools.
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { openWater } from '../tools/check-ponds.mjs'; import { Ponds, Shape, edgeShape, fallShape, held, stops, IN, OUT } from '../src/world/ponds.js';
+import { openWater } from '../tools/check-ponds.mjs'; import { Ponds, Shape, edgeShape, fallShape, held, rapid, rapidShapes, ridgeShape, stops, IN, OUT } from '../src/world/ponds.js';
 
 // a square pool of 10 m, its water on the left of the edge that runs round it
 const RING = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], faces = (g) => { const p = g.attributes.position, n = g.attributes.normal, o = []; for (let i = 0; i < p.count; i += 4) { const at = [0, 1, 2, 3].map((k) => [p.getX(i + k), -p.getZ(i + k), p.getY(i + k)]); o.push({ at, x: at.reduce((s, q) => s + q[0], 0) / 4, y: at.reduce((s, q) => s + q[1], 0) / 4, lo: Math.min(...at.map((q) => q[2])), hi: Math.max(...at.map((q) => q[2])), n: [n.getX(i), -n.getZ(i), n.getY(i)] }); } return o; };
@@ -29,4 +29,14 @@ test('the check finds water that stands above what is beside it, and is content 
   assert.equal(sum(openWater([pool()], () => 4.2)), 0); const bad = openWater([pool()], low); assert.equal(sum(bad), 10); assert.ok(Math.abs(bad.open[0].deep - .37) < .01 && Math.abs(bad.metres - 40) < .01); assert.equal(bad.open[0].lake, 0); assert.equal(bad.open[0].at.length, 10, 'pipeline/ponds.py sets its stone at these places');
   assert.equal(sum(openWater([pool({ edge: [[4.12, 10, 0, 10, 10]] })], low)), 0); assert.equal(sum(openWater([pool({ edge: [[3.9, 10, 0, 10, 10]] })], low)), 10, 'an edge below the water holds nothing'); assert.equal(sum(openWater([pool({ fall: [[3, 10, 0, 10, 10]] })], low)), 0);
   assert.equal(sum(openWater([pool(), { z: 3.78, p: [10, 0, 14, 0, 14, 10, 10, 10] }], (x, y) => (x > 10 && x < 14 && y > 0 && y < 10 ? 3.5 : 4.2))), 0); assert.equal(sum(openWater([{ ...pool(), z: 0 }], () => -1)), 0, 'the tide runs in and out');
+});
+test('a river runs down a slope, not over a ledge: from the upper water to the lower one, farther in the middle than at its banks, and never over the land', () => {
+  const e = { h: 3.2, p: [[0, 0], [30, 0]] }, way = rapid(e, 4), far = way.map((w) => w[5]); assert.ok(way.length === 31 && Math.max(...far) > 5 && far[0] < 1 && far.at(-1) < 1, far.join(' '));
+  const [water, foam] = rapidShapes(e, 4, [0, 0]).map((g) => g.attributes.position), y = (p) => Array.from({ length: p.count }, (_, i) => p.getY(i)), z = (p) => Array.from({ length: p.count }, (_, i) => p.getZ(i));
+  assert.ok(Math.abs(Math.max(...y(water)) - 4) < .1 && Math.min(...y(water)) < 3.2 && Math.min(...y(water)) > 3.1, 'it meets both waters'); assert.ok(Math.min(...z(water)) > -.06 && Math.max(...z(foam)) > Math.max(...z(water)), 'it runs away from the upper water, and its foam farther');
+  const close = rapid(e, 4, (x, v) => v > -1.5); assert.ok(Math.max(...close.map((w) => w[5])) < 1.6, 'it stops where the lower water does');
+});
+test('a river has no wall: stones hold it, and nobody is stopped by them', () => {
+  const g = ridgeShape({ h: 4.12, p: RING }, 4, () => 3.4, [0, 0]), p = g.attributes.position, y = Array.from({ length: p.count }, (_, i) => p.getY(i)); assert.ok(Math.abs(Math.max(...y) - 4.12) < 1e-5 && Math.min(...y) < 3.4); assert.equal(g.attributes.mat.getX(0), 31);
+  const man = { lakes: [{ z: 3.78, swift: 1, p: RING.slice(0, 4).flat(), edge: [[4.12, 0, 0, 10, 0]] }] }; assert.equal(held(man)[0].swift, true); assert.equal(stops(held(man), () => 3.4).length, 0);
 });

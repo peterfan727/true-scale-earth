@@ -28,7 +28,7 @@ low = lambda x, y: np.where(np.asarray(y) < 0, 3.6, 4.2); [l] = ponds.lakes([box
 assert len(l["edge"]) == 1 and abs(long(l, "edge") - 30) < 3 and np.abs(e[:, 1]).max() < 1.1 and l["edge"][0][0] > top(l) + .1, l["edge"]
 # pools that step down: level each, with a fall between two, and never one that runs uphill
 steps = lambda x, y: np.select([np.asarray(x) < 15, np.asarray(x) < 32], [3., 3.8], 4.9); r = ponds.lakes([box(0, 0, 50, 14)], lambda x, y: steps(x, y) + .2, scan(steps)); at = sorted(top(l) for l in r)
-assert len(r) == 3 and np.allclose(at, [3, 3.8, 4.9], atol=.12), at
+assert len(r) == 3 and np.allclose(at, [3, 3.8, 4.9], atol=.12), at; assert not any("swift" in l for l in r), "the pools of a garden fall over stone, a river runs in rapids"
 assert sorted(round(long(l, "fall")) for l in r) == [0, 14, 14] and abs(sum(Polygon(np.array(l["p"]).reshape(-1, 2)).area for l in r) - 700) < 3
 for l in r:
     for f in l.get("fall", []): assert f[0] < top(l) - .5 and round(f[0], 2) in at
@@ -87,6 +87,13 @@ l = pond(); assert abs(ponds.hold(l, [dict(lake=0, at=[[x + .5, y] for x in rang
 # a side channel stands as high as the river beside it: every fall goes on past the island, from shore to shore, and no pool covers the island
 bow = box(0, 0, 320, 12).union(box(80, 12, 240, 50).difference(box(92, 11, 228, 38))); run = ponds.lakes([bow], lambda x, y: 20 - np.asarray(x) * .02 + .3, scan(lambda x, y: 20 - np.asarray(x) * .02, 1.), courses=[LineString([(0, 6), (320, 6)])])
 pools = [(Polygon(np.array(l["p"]).reshape(-1, 2)), l) for l in run]; all_ = shapely.union_all([p for p, _ in pools]); assert len(pools) > 8 and abs(all_.area - bow.area) < 5 and not all_.contains(Point(160, 25))
+assert all(l.get("swift") for _, l in pools)
+wavy = shapely.transform(shapely.segmentize(bow, .5), lambda q: q + np.c_[0 * q[:, 0], .08 * np.sin(q[:, 0] * 3)]); grown = ponds.lakes([wavy], lambda x, y: 20 - np.asarray(x) * .02 + .3, scan(lambda x, y: 20 - np.asarray(x) * .02, 1.), green=[(2, bow.buffer(20))], courses=[LineString([(0, 6), (320, 6)])]); side = 0.
+for l in grown:      # a bank of earth runs right up to a rapid: no stub of stone between them
+    c = np.array(l["p"]).reshape(-1, 2); n = len(c); had = np.zeros(n, bool)
+    for i, j in zip(l["bank"][1::3], l["bank"][2::3]): had[np.arange(i, j) % n] = True
+    d = np.roll(c, -1, 0) - c; side += sum(np.hypot(*d[k]) for k in range(n) if not had[k] and wavy.boundary.distance(Point(c[k] + d[k] / 2)) < .05)
+assert side < 1, f"{side:.1f} m of stone beside the rapids"
 assert all(bow.boundary.distance(Point(e[k:k + 2])) < .1 for _, l in pools for e in l.get("fall", []) for k in (1, len(e) - 2)) and not any("edge" in l for _, l in pools)
 for a, l in pools:
     for b, m in pools:
