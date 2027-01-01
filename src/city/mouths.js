@@ -9,7 +9,7 @@ const FULL = .4, NONE = .9, BESIDE = 4;      // metres: up to which difference t
 export function jointsOf(d, T, ox, oy, lift) {
   let all = []; const open = new Map(), cell = (x, y) => Math.min(49, Math.max(0, y / 8 | 0)) * 50 + Math.min(49, Math.max(0, x / 8 | 0)); let o = 0, last = null;
   for (let e = 0; e < (d.dedgen?.length || 0); o += d.dedgen[e++] * 2) {
-    const kind = d.dedgek[e]; if (!(kind & 64) || ![0, 1, 4, 11].includes(kind & 63)) continue;      // 64: a way comes on to the deck here
+    const kind = d.dedgek[e]; if (!(kind & 64) || ![0, 1, 4, 11, 12].includes(kind & 63)) continue;      // 64: a way comes on to the deck here
     for (let q = o; q < o + d.dedgen[e] * 2 - 2; q += 2) {
       const [ax, ay, bx, by] = [0, 1, 2, 3].map((k) => d.dedge[q + k] / 50 + (k & 1 ? oy : ox)), l = Math.hypot(bx - ax, by - ay), n = Math.ceil(l); if (l < .01) continue;
       const put = (k, from) => {

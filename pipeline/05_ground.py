@@ -13,7 +13,7 @@ from shapely.geometry import LineString, Polygon, box, MultiPolygon, Point
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 import mapbox_earcut as earcut
-import abutments, banks, benches, bluffs, brims, camber, common, decking, hold, kerbs, lawns, planks, plazas, ponds, promenade, ribbons, shopfloor, spans, stairbanks, strips, terraces, widths, zigzag
+import abutments, banks, benches, bluffs, brims, camber, common, decking, hold, kerbs, lawns, planks, plazas, ponds, promenade, ribbons, shopfloor, spans, stairbanks, strips, timber, terraces, widths, zigzag
 from common import *
 from raster import burn
 import lanes, crossings
@@ -373,7 +373,12 @@ if __name__ == "__main__":
         print("footbridges that go on past the end the map gives them:", [(round(g.coords[-1][0]), round(g.coords[-1][1]), round(g.length, 1)) for g in past_])
     def hidden(p):                                                            # ... or below a tree beside such a street, where the scan shows neither: the way goes on as it came
         v = S(dsm, p.x + near2[:, 0], p.y + near2[:, 1]); return spans.hidden(v, ground_at(p), prof["z"][alltree.query_ball_point((p.x, p.y), 14)])
-    def tip(p, own): return joins(p) if joins(p) is not None else None if hidden(p) or roofs.contains(p) or steps_ is not None and len(steps_.query(p.buffer(1.5), "intersects")) or any(lines_[k] is not own for k in ltree.query(p.buffer(1.5), "intersects")) else ground_at(p)
+    timber.mark(bridges, infra); lows = [r["low"] for r in bridges]; laid = [r for r in bridges if r["low"] and r["cls"] != "steps" and timber.on_land(r["g"], ground_z)]
+    print("boardwalks that lie on the land:", [(round(r["g"].centroid.x), round(r["g"].centroid.y), round(r["g"].length)) for r in laid])
+    def tip(p, own, low=False):
+        met_ = [k for k in ltree.query(p.buffer(1.5), "intersects") if lines_[k] is not own]
+        if low and met_ and all(lows[k] for k in met_): return ground_at(p)      # boardwalks among themselves: none of them leaves the land
+        return joins(p) if joins(p) is not None else None if hidden(p) or roofs.contains(p) or steps_ is not None and len(steps_.query(p.buffer(1.5), "intersects")) or any(lines_[k] is not own for k in ltree.query(p.buffer(1.5), "intersects")) else ground_at(p)
     # a sidewalk that runs on beside the end of a bridge, high above the land, is still a part of the bridge
     high = STRtree([r["g"] for r in bridges if r["cls"] in HALF]); on_foot = []
     for ln in sidewalks:
@@ -391,7 +396,8 @@ if __name__ == "__main__":
     if folded: print("folded ramps:", [(round(r["g"].centroid.x), round(r["g"].centroid.y), round(r["g"].length)) for r in folded])
     shine = np.load(CACHE / "shine.npz")["shine"] if (CACHE / "shine.npz").exists() else None; raw_ = np.load(CACHE / "dsm_raw.npy", mmap_mode="r"); walked_ = [r["g"] for r in [*bridges, *paths, *bikes] if r["cls"] not in HALF and r["cls"] != "service" and r["cls"] not in RAIL] + list(sidewalks)
     portals = shapely.points(json.loads((CACHE / "passages.json").read_text())["ends"] or np.zeros((0, 2)))      # where a path comes out from below a bridge the scan shows the bridge's edge to the half metre
-    queue = sorted(bridges, key=lambda r: r["cls"] not in HALF); street = np.zeros(best.shape, bool)        # the cells of the streets' decks with their rim: a railway that passes below must not pull that rim down
+    for r in laid: (bikes if r["cls"] == "cycleway" else paths).append(r)
+    bridges = [r for r in bridges if not any(r is q for q in laid)]; queue = sorted(bridges, key=lambda r: r["cls"] not in HALF); street = np.zeros(best.shape, bool)        # the cells of the streets' decks with their rim: a railway that passes below must not pull that rim down
     def heights_of(r):          # its height into the grid, out to its edge and a little more. Where two overlap, the nearer middle counts
         ln, c, z = r["g"], r["c"], r["z"]; t = np.linspace(0, ln.length, len(c)); d = np.gradient(c, axis=0); d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; nx, ny = -d[:, 1], d[:, 0]
         m = np.arange(0, ln.length + .6, .7); m = np.minimum(m, ln.length); C = np.column_stack([np.interp(m, t, c[:, k]) for k in (0, 1)]); N = np.column_stack([np.interp(m, t, v) for v in (nx, ny)]); zz = np.interp(m, t, z); left, right = r.get("hw", [r["w"] + .6] * 2)      # each side by itself: where a ramp leaves on one side, the floor there is not this one
@@ -400,6 +406,7 @@ if __name__ == "__main__":
             if r["cls"] in HALF: street[j, i] = True
     mapped = {g for s in seg if s["class"] in ON_FOOT and flagged(s, "is_bridge") for kind, g in split(s, measured=False) if kind == "bridge"}
     level_ = spans.floors([r["g"] for r in bridges if r["cls"] not in HALF and r["cls"] != "service" and r["cls"] not in RAIL], across, street_beside)
+    land_ = np.asarray(common.drawn())
     met = {}                                                   # where one walkway ends and the next goes on, the second takes up the height of the first
     while queue:
         r = queue.pop(0); ln = r["g"]; n = max(2, int(ln.length / 3)); t = np.linspace(0, ln.length, n)
@@ -412,8 +419,8 @@ if __name__ == "__main__":
             if r["cls"] == "standard_gauge" and ln.length < 60:      # over a creek: a train that stood there during the scan is not the bridge
                 a, b = (ground_at(Point(c[k])) for k in (0, -1)); level = a + (b - a) * t / ln.length + .3; z = np.where(np.median(z - level) > 1.2, level, z)
         elif way:
-            if "tips" not in r: r["tips"] = [tip(Point(c[0]), ln), tip(Point(c[-1]), ln)]
-            def fit(tips=(None, None)): return looks(c, nx, ny, .16, ln.length / (n - 1), tips)
+            if "tips" not in r: r["tips"] = [tip(Point(c[k]), ln, r.get("low")) for k in (0, -1)]
+            def fit(tips=(None, None)): return looks(c, nx, ny, timber.STEEP if r.get("low") else .16, ln.length / (n - 1), tips)
             r["tips"] = walk_tips([spans.spot(c[e]) for e in (0, -1)], r["tips"], met, fit); z = fit(r["tips"])
             if r.get("side") and ptree:      # the sidewalk of a street bridge lies level with the street. Mapped a step too far out, the scan shows the ground or the trains below it
                 sq, sk = ptree.query(c); over = prof["z"][on][sk]; z = np.where((sq < 12) & (over - ground_z(c) > 2.5), over, z)
@@ -439,7 +446,7 @@ if __name__ == "__main__":
         elif r.get("cut"): q_, k_ = alltree.query(c); side = beside_street(c, z, q_, k_) & ~spans.on_floor(level_, c, z); z = np.where(side, prof["z"][k_], z)
         if way:
             step = ln.length / (n - 1)
-            z = track(np.asarray(gz, float), z[:, None], step, .2, r["tips"])       # one smooth line again after the parts beside streets
+            z = track(np.asarray(gz, float), z[:, None], step, timber.STEEP if r.get("low") else .2, r["tips"])       # one smooth line again after the parts beside streets
             if r["cls"] in ON_FOOT and not r.get("side") and not side.any() and None not in r["tips"] and n >= 5:
                 z = spans.crown(z, across(c, nx, ny), step)
         flat = np.isin(on[ptree.query(c[1:-1] if n > 2 else c)[1]], prof["flat"]).mean() > .5 if r["cls"] in HALF or r["cls"] == "service" else np.max(z - gz) < 1.2 or ln.length < 4
@@ -457,13 +464,14 @@ if __name__ == "__main__":
                 side = shapely.offset_curve(ln, sgn * 6).buffer(5.5, cap_style="flat"); out = [ln.distance(p) for p in portals if side.contains(p)]; hw.append(min(f, max(float(np.median(out)), 3)) if out else f)
             r["w"] = float(np.clip(min(hw), 3, 9)); r["hw"] = [float(hw[0]), float(hw[1])]
             q = shapely.union_all([ln.buffer(r["hw"][0], cap_style="flat", single_sided=True), ln.buffer(-r["hw"][1], cap_style="flat", single_sided=True)])
-        else: q = ln.buffer(max(r["w"], 1.6) + (.9 if r["cls"] == "subway" else .3), cap_style="flat")
+        else: q = ln.buffer(timber.half(r) + (.9 if r["cls"] == "subway" else .3), cap_style="flat")
         if way: [met.setdefault(spans.spot(c[e]), (float(z[e]), r)) for e in (0, -1)]
+        if r.get("low"): z = timber.over_land(z, land_.reshape(-1)[np.clip((c[:, 1] + OY - Y0).astype(int), 0, H // 2 - 1) * (W // 2) + np.clip((c[:, 0] + OX - X0).astype(int), 0, W // 2 - 1)] + .13, ln.length / (n - 1))
         r["z"] = z; r["c"] = c; decks.append(r); deckpoly.append((q, r["cls"]))
         if r["cls"] in HALF and shine is not None:
             for g in decking.unmapped(r, walked_, S, shine, raw_): walked_.append(g); queue.append(dict(g=g, w=1.2, cls="footway", name=None, ow=False, surf=None, side=True, seen=True, tips=[float(np.interp(ln.project(Point(g.coords[k])), t, z)) for k in (0, -1)])); print("a sidewalk on a bridge that only the scan shows:", tuple(round(v) for v in g.centroid.coords[0]), round(g.length), "m")
         heights_of(r)
-    del bed1, shine
+    del bed1, shine, land_
     built = common.built().buffer(6); road_lines = shapely.union_all([r["g"] for r in streets]); shapely.prepare(road_lines)
     # a walkway that ends in mid-air is one we do not know well enough: leave it out
     brought = [shapely.Polygon(q) for q in json.loads((ROOT / "cities" / CITY / "landmarks.json").read_text()).get("_models", {}).get("no_decks", [])]
@@ -485,7 +493,7 @@ if __name__ == "__main__":
     # What the scan loses below trees is not lost where both its ends lie on walkways that stay: it goes from one to the other. And a path that begins on a walkway climbs up to it.
     # Only where the land is a little low there: more than 2 m are stairs or something else that we do not know, and over water the "path" is a dock
     kept = [d for d in decks if d["cls"] in ON_FOOT]; on_deck = lambda p, most: min(((d["g"].distance(p), float(np.interp(d["g"].project(p), np.linspace(0, d["g"].length, len(d["z"])), d["z"]))) for d in kept if d["g"].distance(p) < most), default=(0, None))[1]
-    def back(r, z): r["z"] = np.asarray(z, float); decks.append(r); deckpoly.append((r["g"].buffer(max(r["w"], 1.6) + .3, cap_style="flat"), r["cls"])); kept.append(r)
+    def back(r, z): r["z"] = np.asarray(z, float); decks.append(r); deckpoly.append((r["g"].buffer(timber.half(r) + .3, cap_style="flat"), r["cls"])); kept.append(r)
     again = []
     for r in gone:
         ends_z = [on_deck(Point(r["g"].coords[k]), .5) for k in (0, -1)]
@@ -583,6 +591,7 @@ if __name__ == "__main__":
     deck = spans.sills(road_deck, [r["g"].buffer(r["w"]) for r in streets], deck, common.drawn(), g1, middles=[r["g"] for r in streets])      # before the slits: a sill would become one
     before = road_deck; road_deck, deck, rifts, shared = spans.apart(road_deck, [spans.onward(dict(r, past=[k + 1 if k else 0 for k in r["past"]])) for r in ways_on], deck, [r["g"] for r in decks if r["cls"] == "steps"], wide=lambda l: spans.gap(l, deck, g1, raw_), half=[max(l, r) for _, l, r in on_foot_]); rift = before.difference(road_deck)
     rail_deck = shapely.union_all([q for q, c in deckpoly if c in RAIL]).difference(shapely.union_all([road_deck.buffer(UNDER_STREET), *brought]))
+    timber.onto_land(decks, deck, common.drawn() + .13, X0 - OX, Y0 - OY)
     np.save(CACHE / "deck1.npy", deck)
     print("decks", len(decks), "area", round(road_deck.area), round(rail_deck.area), flush=True)
 
@@ -801,5 +810,6 @@ if __name__ == "__main__":
     bad = lanes.crossed(marks); print("painted lines that cross:", len(bad), [tuple(round(v) for v in a.centroid.coords[0]) for a, _ in bad[:12]])
     print("kerb km", round(sum(l.length for l in kerb) / 1000, 1), "shore km", round(sum(l.length for l in shore) / 1000, 1), "marks", len(marks), "painted crossings", len(axes), flush=True)
     green = shapely.union_all([final[k].intersection(paving.level) for k in ("grass", "turf", "forest", "sand") if k in final]); flush = areal(paving.level.difference(green.difference(paving.bare)))      # places without kerbs: only their lawns have an edge
+    planked = timber.area(decks, road_deck).difference(shapely.union_all([tracked, walked, step.buffer(.01), small.buffer(.5)])); print("wooden footbridges", sum(bool(r.get("wood")) for r in decks), "of", len(decks), "decks,", round(planked.area), "m2")
     pickle.dump(dict(tiles=tiles, flush=flush, kerb=kerb, shore=shore, marks=marks, streets=streets, alleys=alleys, bikes=bikes, paths=paths, decks=decks, cross=cross,
-                     road_deck=road_deck, spans=small.intersection(road_deck), rail_deck=rail_deck, pier=pier, wharf=wharf, sea=sea, lakes=lakes, lake=lake, final=final, rails=rails, paving=paving, pads=pads, benches=[q[:3] for q in seats], step=step, seam=seam, rifts=rifts, shared=shared, strips=strips_, step_rim=rim, paved=paved, on_deck=[(MAT[k], g.intersection(road_deck).difference(step.buffer(.01))) for k, g in (("bike", tracked), ("sidewalk", walked))], dividers=dividers), open(CACHE / "ground.pkl", "wb"))
+                     road_deck=road_deck, spans=small.intersection(road_deck), rail_deck=rail_deck, pier=pier, wharf=wharf, sea=sea, lakes=lakes, lake=lake, final=final, rails=rails, paving=paving, pads=pads, benches=[q[:3] for q in seats], step=step, seam=seam, rifts=rifts, shared=shared, strips=strips_, step_rim=rim, paved=paved, on_deck=[(MAT[k], g.intersection(road_deck).difference(step.buffer(.01))) for k, g in (("bike", tracked), ("sidewalk", walked))] + [(timber.BOARDS, planked)] * (not planked.is_empty), dividers=dividers), open(CACHE / "ground.pkl", "wb"))

@@ -15,7 +15,7 @@ from importlib import import_module
 from styles import STYLES
 import looks, crossings
 from lanes import tile_marks
-import abutments, brims, canopies, container, copies, halls, houses, overhead, parapets, planks, ponds, posts, promenade, terraces
+import abutments, brims, canopies, container, copies, halls, houses, overhead, parapets, planks, ponds, posts, promenade, terraces, timber
 from spans import edge_of, landings, ledges
 from shore import SAND, UNDER
 
@@ -271,10 +271,14 @@ if __name__ == "__main__":
     f_ = CACHE / "flights.json"; tops = [Point(*(f[3:5] if f[1] > f[2] else f[-2:])).buffer(1.5) for f in json.loads(f_.read_text()) if f[0]] if f_.exists() else []       # no parapet stands across the head of a stair that comes up from below the deck
     if tops or G["shared"] or not G["seam"].is_empty: tops = shapely.union_all([*tops, G["seam"].buffer(.25), *(l.buffer(.45) for l in G["shared"])]); over = [(q, foot) for l, foot in over for q in shapely.get_parts(l.difference(tops)) if q.length > .3]
     abut = abutments.lines(spans, deck, drawn(water=True, name="ground4_low.npy"), [r["g"] for k in ("streets", "alleys", "paths", "bikes") for r in G[k]], PASSAGES)
-    trod_ = shapely.union_all([g for _, g in G["on_deck"]]).buffer(1.2); over = [(q, k) for l, foot in over for g, k in (((l, 4),) if foot else ((l.intersection(trod_), 11), (l.difference(trod_), 0))) for q in shapely.get_parts(shapely.line_merge(g) if g.geom_type == "MultiLineString" else g) if q.geom_type == "LineString" and q.length > .05]      # beside a sidewalk or a track the scan's laser goes through an open railing 1.1 m high, beside the lanes it meets a low wall
+    planked = shapely.union_all([g for m, g in G["on_deck"] if m == timber.BOARDS]); trod_ = shapely.union_all([g for m, g in G["on_deck"] if m != timber.BOARDS]).buffer(1.2); over = [(q, k) for l, foot in over for g, k in (((l, 4),) if foot else ((l.intersection(trod_), 11), (l.difference(trod_), 0))) for q in shapely.get_parts(shapely.line_merge(g) if g.geom_type == "MultiLineString" else g) if q.geom_type == "LineString" and q.length > .05]      # beside a sidewalk or a track the scan's laser goes through an open railing 1.1 m high, beside the lanes it meets a low wall
+    if not planked.is_empty: near_ = planked.buffer(.3); over = [(q, k) for l, foot in over for g, k in ((l.intersection(near_), timber.EDGE), (l.difference(near_), foot)) for q in brims.parts(g)]; abut = [q for l in abut for q in brims.parts(l.difference(near_))]; near_ = near_.buffer(1); over += [(q, timber.EDGE) for l in between for q in brims.parts(l.intersection(near_))]; between = [q for l in between for q in brims.parts(l.difference(near_))]      # wood has beams and a railing of its own
     # where a way comes on to the deck its edge is a piece of its own, marked with 64: there no curb goes on from the end of a railing (src/city/tile.worker.js), it would lie across the way
     onto = shapely.union_all([shapely.make_valid(G["final"][k]) for k in ("road", "bike", "sidewalk", "path", "alley") if k in G["final"]]).buffer(.3); shapely.prepare(onto)
     over = landings(over, onto)
+    if not planked.is_empty:      # the way goes on from the boards: no rail across it. One that passes below them is no such way
+        over = [e for e in over if e[1] & 63 != timber.EDGE] + timber.openings([e for e in over if e[1] & 63 == timber.EDGE], [r["g"] for k in ("decks", "paths", "bikes") for r in G[k]],
+                                                                             lambda q: abs(float(deck[int(q.centroid.y - LY), int(q.centroid.x - LX)]) - float(drawn()[int(q.centroid.y - LY), int(q.centroid.x - LX)])) < 2)
     ways = ROOT / "cities" / CITY / "models/gangways.json"          # the railing of a quay is open where a gangway goes down to the docks, and where a pier begins
     if ways.exists():
         walks = overhead.Decks()

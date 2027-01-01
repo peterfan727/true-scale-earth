@@ -103,6 +103,7 @@ function* timber(t, T, paved) {
   }
 }
 
+const STEEP = .35;       // how far boards tilt sideways at most, per metre
 const SAMPLE = .06;      // m across the deck, for both the boards and their floor
 
 // Join the first board to the actual cross slope. A narrow hollow in the bank can
@@ -250,7 +251,12 @@ class Square {
     const floor = join && landings(join, run, flat, half, T, this.floors);
     const at = (s) => {
       const q = flat(s), ramp = floor?.(s);
-      if (!ramp) return [...q, T.ground(q[0], q[1]) + UP + .035];
+      if (!ramp) {
+        // Land that falls to one side tilts the boards with it. Level ones would vanish in the uphill half, where the wheels run on the land.
+        const g = [-1, -.5, 0, .5, 1].map((k) => T.ground(q[0] - q[3] * half * k, q[1] + q[2] * half * k)), tilt = Math.max(-STEEP, Math.min(STEEP, (g[4] - g[0]) / 2 / half));
+        if (Math.abs(tilt) < .02) return [...q, g[2] + UP + .035];
+        return [...q, g[2] + UP + .035 + Math.min(.1, Math.max(...g.map((z, i) => z - g[2] - tilt * half * (i - 2) / 2))), (d) => tilt * d];
+      }
       return [...q, ramp[0] - .0225, ramp[1]];
     };
     yield* this.planks(L, half, at, r, join);

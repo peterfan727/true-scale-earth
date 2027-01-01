@@ -3,6 +3,8 @@
 // Crossings, exposed edges and paint on a deck. Loaded with seams.js by the tile worker.
 import { tops } from './tops.js';
 
+export const BEAM = .3, HANGS = 4.5;      // m: how thick a walk of wood is, and from which height on it hangs
+
 export function depths(below, dz, deck) {
   // A bridge is drawn 1.5 m thick. Where people pass below, it leaves them their height, as real ones do: HEAD over the floor there, as far as SLIM allows. A low one is as thin as THIN, so that there is ROOM for a person
   const HEAD = 2.95, SLIM = .65, THIN = .45, ROOM = 2.3;
@@ -82,6 +84,40 @@ export function edges(d, tile) {
     }
   });
   const caps = new Map(), solidWall = walls(caps, right, wall, strip, bed, exact && ((x, y) => way(M.deck, x, y)));
+  // A walk of wood: a beam along each edge, posts that carry a rail for the hand and two below it, and below a low walk the same posts
+  // down to the land. A higher one hangs between the trees, so nothing stands below it. Sizes are guesses, after the usual ones in parks.
+  const timber = (p, gate, across) => {
+    p = profile(split(p, 1), dz, dz); const box = (q, half, low, top) => { const l = right(q, -half), r = right(q, half); wall(l, low, top, M.planks); wall(r.toReversed(), low, top, M.planks); strip(l, r, top, M.planks, 0); strip(l.toReversed(), r.toReversed(), (x, y, i) => low(x, y, l.length - 1 - i), M.planks, 0); };
+    // a rail stands where one could fall, and never across the way that comes onto the boards
+    const drop = ([x, y]) => dz(x, y) - Math.min(bed(x, y), ...[[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([u, v]) => !T.rideable(x + u + ox, y + v + oy)).map(([u, v]) => bed(x + u, y + v)));
+    const rails = (run) => {
+      for (const h of exact ? [.38, .72, RAILING] : [RAILING]) box(run, h === RAILING ? .05 : .025, (x, y) => dz(x, y) + h - (h === RAILING ? .05 : .1), (x, y) => dz(x, y) + h);
+      let s = 0, next = 0;
+      for (let i = 1; i < run.length; i++) {
+        const [ax, ay] = run[i - 1], [bx, by] = run[i], L = Math.hypot(bx - ax, by - ay); if (L < .01) continue;
+        const ux = (bx - ax) / L * .05, uy = (by - ay) / L * .05, low = Math.min(dz(ax, ay), dz(bx, by)); railSeg.push(ax + ox, ay + oy, bx + ox, by + oy, low + RAILING, low - BEAM);
+        for (; exact && next <= s + L; next += 2) {
+          const t = (next - s) / L, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = dz(x, y), foot = z - bed(x, y);
+          box([[x - ux, y - uy], [x + ux, y + uy]], .05, () => foot < HANGS ? z - foot - .3 : z - BEAM, () => z + RAILING - .05);
+        }
+        s += L;
+      }
+    };
+    let run = [];
+    const flush = () => {
+      if (run.length > 1) {
+        box(run, .06, (x, y) => dz(x, y) - BEAM - .06, (x, y) => dz(x, y) + (across ? .02 : .05));
+        let high = []; const end = () => { if (high.length > 1) rails(high); high = []; };
+        if (!gate) { for (const q of run) if (drop(q) > (across ? 1.2 : .5)) high.push(q); else end(); end(); }
+      }
+      run = [];
+    };
+    for (const [i, q] of p.entries()) {
+      const own = handmade(q[0] + ox, q[1] + oy); if (own || i && jump(...p[i - 1], ...q)) flush();
+      if (!own) run.push(q);
+    }
+    flush();
+  };
   lines('dedge', (p, kind) => {
     const gate = kind & 128, across = kind & 64; kind &= 63;      // 64: a way comes on to the deck here
     if (kind === 3) {      // the abutment: below the end of a bridge the room gets too low for a rider
@@ -109,6 +145,7 @@ export function edges(d, tile) {
       for (const q of [l, r.toReversed(), [r[0], l[0]], [l[end], r[end]]]) wall(q, base, top, M.concrete); strip(l, r, top, M.concrete, 0);
       for (let i = 1; i <= end; i++) railSeg.push(p[i - 1][0] + ox, p[i - 1][1] + oy, p[i][0] + ox, p[i][1] + oy, high[i], low[i] - 1.5); return;
     }
+    if (kind === 12) { timber(p, gate, across); return; }
     const open = kind === 11; if (open) kind = 0;
     if (kind > 7) {         // on a bridge: 8 a concrete barrier beside a track for bikes, 9 a low curb
       p = split(p, 4); const w = kind === 8 ? .2 : .08, h = kind === 8 ? .8 : .12, l = right(p, -w), r = right(p, w), low = (x, y) => dz(x, y) - .05, top = (x, y) => dz(x, y) + h;

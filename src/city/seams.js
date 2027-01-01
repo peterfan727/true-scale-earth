@@ -13,7 +13,7 @@ import { lawn, paved } from './foot.js';
 import { FINE } from './tuck.js';
 
 const HEM = .05, SLIM = .012, TUCKED = .008, STEPS = .15, CRACK = .0015, LIP = .01;      // m: how wide the strip is, and where only a low step is to be closed, how far below the neighbour it ends, over which step it goes, and from which width and which height on a crack counts
-export { depths, edges } from './bridge.js';
+export { BEAM, depths, edges } from './bridge.js';
 export { bends, dip, fold, ramps } from './ramps.js'; export { tops } from './tops.js';      // come along, so that the worker itself stays a small file
 const RISE = [.045, 1.5], CAP = .3, ASIDE = .02, HAIR = .003, CURB = 12, GRANITE = 13, EARTH = 9, SLAB = 24, BARE = new Set([CURB, 16, 31, 32]);      // m: from which step on and up to which one a riser is drawn, how far down a face closes the gap below the cap of a seawall, always by that much, because boulders are uneven, how far beside the edge the neighbour is looked for, and below which width a triangle gets none; materials as in tile.worker.js: curbs, rails and rocks have sides of their own
 export function seams(P, N, A, I, lawns) {

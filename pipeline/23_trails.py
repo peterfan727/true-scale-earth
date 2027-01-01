@@ -236,6 +236,28 @@ PIECE, BESIDE, FAR = 8., 6., 4.                        # m of a way that are mea
 HALF = dict(footway=1.5, path=1.2, cycleway=1.6, pedestrian=2.5)      # m, where a paved way is too short to measure
 
 
+HEAD = 2.6                                               # m: a deck this high above the land at both edges passes over the way, and nobody steps up to it
+
+
+def below(line, spans, rise):
+    """The stretches on a deck without those where the way only passes below one. `rise(x, y)`: how high a deck lies above the land there."""
+    def over(a, b):
+        if a < .02 or b > line.length - .02: return False
+        return all(rise(*line.interpolate(s).coords[0]) > HEAD for s in (min(a + .6, (a + b) / 2), max(b - .6, (a + b) / 2)))
+    return [s for s in spans if not over(*s)]
+
+
+def risen():
+    """How high the decks lie above the land, as the last run of step 05 left them. Without that file no stretch counts as below a deck."""
+    f = CACHE / "deck1.npy"
+    if not f.exists(): return lambda x, y: 0.
+    deck, land = np.load(f, mmap_mode="r"), np.load(CACHE / "ground.npy", mmap_mode="r")
+    def rise(x, y):
+        i, j = int(x + OX - X0), int(y + OY - Y0); z = float(deck[j, i]) - float(land[j * land.shape[0] // deck.shape[0], i * land.shape[1] // deck.shape[1]])
+        return z if math.isfinite(z) else 0.
+    return rise
+
+
 def heights(things, joints):
     """Use the game's own board and deck heights. No reading means no opening."""
     try:
@@ -432,14 +454,14 @@ def main():
             l = lines[t.pop("walk")]; s = t.pop("along"); a, b = (np.array(l.interpolate(min(max(s + d, 0), l.length)).coords[0]) for d in (-1.5, 1.5)); d = (b - a) / np.hypot(*(b - a)); n = np.array([-d[1], d[0]]) * (1 if t.pop("side") == "left" else -1); t["at"] = (np.array(l.interpolate(s).coords[0]) + n * t.pop("off")).round(2).tolist(); t["a"] = round(float(np.arctan2(n[1], n[0])), 3)
         things.append(t)
     routes = STRtree([r["geometry"] for r in seg if r["subtype"] == "road" and r["class"] in (*WAYS, "steps", "pedestrian") and r["geometry"].geom_type == "LineString"])
-    room = {id(r["line"]): r["half"] for r in rows}; decks = {}; quays = boarded_quays()
+    room = {id(r["line"]): r["half"] for r in rows}; decks = {}; quays = boarded_quays(); rise = risen()
     for r in rows:
         for a, b in r["boards"]:
             g = shapely.ops.substring(r["line"], a, b, normalized=True)
             if g.length > 2 and box.contains(g):
                 gaps = openings(g, r["half"], r["line"], routes, room)
                 line = np.round(shapely.get_coordinates(g), 2).tolist()
-                things.append(dict(kind="bridge", line=line, half=r["half"], decks=deck_intervals(LineString(line), decks, quays), **({"gaps": gaps} if gaps else {})))
+                things.append(dict(kind="bridge", line=line, half=r["half"], decks=below(LineString(line), deck_intervals(LineString(line), decks, quays), rise), **({"gaps": gaps} if gaps else {})))
     for s in signs(rows):
         if box.contains(Point(s["at"])): things.append(dict(kind="sign", at=s["at"].round(2).tolist(), a=round(s["face"], 3), plates=[[n, round(a, 3)] for n, a in s["plates"]]))
     water = {name_of(r): r["geometry"] for r in layer("water") if name_of(r) and r["geometry"].geom_type == "Polygon"}; marsh = []

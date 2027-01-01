@@ -223,12 +223,12 @@ function buildGround(d, ox, oy, exact, fineGrass) {
   const under = d.meta.below || [], girder = SEAMS.depths(under, dz, (x, y) => T.deck(ox + x, oy + y));
   const railSeg = [], up = new Grow(Float32Array), ui = new Grow(Uint32Array);      // the underside once more, as what casts the bridge's shadow: the ground casts none
   const decks = [[d.deckv, d.decki, M.deck, 1.5], [d.rdeckv, d.rdecki, M.gravel, 1.8]];
-  for (let k = 0, v0 = 0, i0 = 0; k < (d.tmat?.length || 0); v0 += d.tnv[k] * 2, i0 += d.tni[k], k++) if (d.tmat[k] & 128) decks.push([d.tv.subarray(v0, v0 + d.tnv[k] * 2), d.ti.subarray(i0, i0 + d.tni[k]), d.tmat[k] & 127, 1.5]);      // a track or a sidewalk on a bridge
+  for (let k = 0, v0 = 0, i0 = 0; k < (d.tmat?.length || 0); v0 += d.tnv[k] * 2, i0 += d.tni[k], k++) if (d.tmat[k] & 128) decks.push([d.tv.subarray(v0, v0 + d.tnv[k] * 2), d.ti.subarray(i0, i0 + d.tni[k]), d.tmat[k] & 127, d.tmat[k] === (128 | M.boards) ? SEAMS.BEAM : 1.5]);      // a track or a sidewalk on a bridge
   for (const [v, t, top, thick] of decks) {
     if (!t.length) continue;
     for (const s of [1, -1]) {
       const b = nv(), top0 = I.n;
-      for (let q = 0; q < v.length; q += 2) { const x = v[q] / 100, y = v[q + 1] / 100; vert(x, y, dz(x, y) + (s > 0 ? .02 : -girder(x, y, thick)), ...lean(x, y).map((k) => k * s), s > 0 ? top : M.concrete, way(s > 0 ? top : M.deck, x, y)); }      // concrete knows no centre of a bend, only a direction
+      for (let q = 0; q < v.length; q += 2) { const x = v[q] / 100, y = v[q + 1] / 100; vert(x, y, dz(x, y) + (s > 0 ? .02 : -girder(x, y, thick)), ...lean(x, y).map((k) => k * s), s > 0 ? top : top === M.boards ? M.planks : M.concrete, way(s > 0 ? top : M.deck, x, y)); }      // concrete knows no centre of a bend, only a direction
       for (let q = 0; q < t.length; q += 3) if (s > 0) I.push(b + t[q], b + t[q + 1], b + t[q + 2]); else I.push(b + t[q], b + t[q + 2], b + t[q + 1]);
       if (s < 0) { const n = up.n / 3; for (let q = 0; q < v.length; q += 2) up.push(v[q] / 100, dz(v[q] / 100, v[q + 1] / 100) - girder(v[q] / 100, v[q + 1] / 100, thick), -v[q + 1] / 100); for (let q = 0; q < t.length; q += 3) { const c = [0, 1, 2].map((e) => [v[t[q + e] * 2] / 100, v[t[q + e] * 2 + 1] / 100]); if (!c.some((a, e) => jump(...a, ...c[(e + 1) % 3]))) ui.push(n + t[q], n + t[q + 2], n + t[q + 1]); } }
       if (s > 0) smooth(top0, .02, lean); else {      // the underside stays coarse, except where it is torn

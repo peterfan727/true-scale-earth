@@ -9,6 +9,7 @@ import json, math, sys
 from pathlib import Path
 import numpy as np, shapely
 import container
+from timber import BOARDS
 
 STEP, SHORT, LONG = 28., 18., 40.     # metres from row to row: as a rule, at least, at most
 WAYS, WALKS = (0, 6), (1, 3, 5)       # streets and bike paths, never. Sidewalks, paths, alleys and what stands there, only where nothing else is free. The numbers of MAT in 05_ground.py
@@ -97,7 +98,7 @@ def polygons(V, I): return [q for q in shapely.polygons(V[I]) if q.area > 1e-3]
 
 def look(tiles):
     """What the tiles draw: street decks, rail decks, and what no column may stand on."""
-    decks, rails, taken, walks = [], [], [], []
+    decks, rails, taken, walks = [], [], [], []; wood = 128 | BOARDS      # a walk of wood has slim posts of its own, or hangs (src/city/bridge.js)
     for t, B in tiles:
         at = [t["x"], t["y"]]; xy = lambda k: B[k].reshape(-1, 2) / 100 + at; tri = lambda k: B[k].astype(int).reshape(-1, 3)
         if len(B["decki"]): decks += polygons(xy("deckv"), tri("decki"))
@@ -106,7 +107,7 @@ def look(tiles):
         for want, into in ((WAYS, taken), (WALKS, walks)): into += [shapely.box(*(at + side[[i, j]]), *(at + side[[i, j]] + 8)) for j, i in np.argwhere(np.isin(c, want))]      # squares of one surface
         walks += [*shapely.points(xy("txy")), *shapely.points(xy("oxy"))]                            # trees, benches, lamps
         taken += [shapely.Point(x + at[0], y + at[1]).buffer(1.5) for x, y, _ in t.get("below", [])]
-        for of, want, into in (("t", lambda m: m & 128, decks), ("g", lambda m: m in WAYS, taken), ("g", lambda m: m in WALKS, walks)):      # raised walks that are bridges; what people and cars use below
+        for of, want, into in (("t", lambda m: m & 128 and m != wood, decks), ("g", lambda m: m in WAYS, taken), ("g", lambda m: m in WALKS, walks)):      # raised walks that are bridges; what people and cars use below
             V, I, v, i = xy(of + "v"), B[of + "i"].astype(int), 0, 0
             for m, n, k in zip(B[of + "mat"].tolist(), B[of + "nv"].tolist(), B[of + "ni"].tolist()):
                 if want(m): into += polygons(V, I[i:i + k].reshape(-1, 3) + v)
